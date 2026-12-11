@@ -1,0 +1,34 @@
+# Vercel hanya menghosting frontend statis.
+# Backend PHP + MariaDB tetap berjalan di Apache/XAMPP atau hosting produksi.
+api/
+database/
+scripts/
+tests/
+storage/
+docs/
+.agents/
+.impeccable/
+anti-slop/
+backups/
+dist/
+logs/
+live-captures/
+.vercel/
+.github/
+.git/
+
+# Berkas konfigurasi server, tooling, dan dokumentasi internal
+.htaccess
+.env*
+*.md
+*.ps1
+*.py
+*.sql
+*.mjs
+*.code-workspace
+phpinfo.php
+
+# Artefak OS/editor
+.DS_Store
+Thumbs.db
+desktop.ini

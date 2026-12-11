@@ -1,0 +1,54 @@
+# Dhanis Pro Apache Security, Caching & Local API Routing
+Options -Indexes
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+    Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"
+    Header always set Cross-Origin-Resource-Policy "same-origin"
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; frame-src https://www.google.com https://maps.google.com; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+    # HSTS applies automatically when Apache serves HTTPS (inactive on local HTTP)
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
+    <FilesMatch "\.(html|css|js|webmanifest|txt)$">
+        Header set Cache-Control "no-cache, must-revalidate"
+    </FilesMatch>
+    <FilesMatch "\.(jpg|jpeg|png|webp|svg|ico)$">
+        Header set Cache-Control "public, max-age=604800"
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css text/javascript application/javascript application/json image/svg+xml application/manifest+json
+</IfModule>
+
+<If "%{REQUEST_URI} =~ m#^/dhanis-pro/#">
+    ErrorDocument 404 /dhanis-pro/404.html
+</If>
+<Else>
+    ErrorDocument 404 /404.html
+</Else>
+
+# Block direct HTTP access to dotfiles, secrets, internal PHP helpers, scripts, SQL, docs, and logs
+<FilesMatch "(^\.|composer\.(json|lock)$|package(-lock)?\.json$|\.(sql|ps1|bak|log|pid|md|ini|mjs|py)$|^(phpinfo|bootstrap|ai_service|operations_service)\.php$)">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Force HTTPS on non-local domains (supports direct TLS & reverse proxy X-Forwarded-Proto)
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # Block internal directories from HTTP exposure
+    RewriteRule ^(\.git|\.agents|\.impeccable|backend|storage|backups|dist|tests|scripts|database|docs|anti-slop|logs)(/|$) - [F,L]
+
+    # Route api/v1/* to api/index.php
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^api/v1/(.*)$ api/index.php [QSA,L]
+</IfModule>

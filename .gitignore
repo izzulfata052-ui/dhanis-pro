@@ -1,0 +1,36 @@
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Dependencies
+node_modules/
+vendor/
+.venv/
+venv/
+__pycache__/
+
+# Logs, Backups, Dist & Runtime Files
+logs/
+backups/
+dist/
+storage/uploads/payments/*
+!storage/uploads/payments/.gitkeep
+*.log
+*.pid
+tmp/
+phpinfo.php
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+dhanis-pro.code-workspace
+
+# Vercel Local Link & Capture Artifacts
+.vercel/
+live-captures/

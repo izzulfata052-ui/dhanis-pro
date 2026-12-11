@@ -1,0 +1,55 @@
+# Dhanis Pro | Dhanis Production Yogyakarta
+
+> Official event equipment rental platform for Dhanis Production (soundsystemjogja.id), providing sound system, stage lighting, LED videotron, silent generators, musical backline instruments, and stage rigging across Daerah Istimewa Yogyakarta (DIY) and surrounding Central Java since 2017.
+
+## Company Overview
+
+- **Brand:** Dhanis Production (Dhanis Pro)
+- **Website:** https://www.soundsystemjogja.id/
+- **Headquarter & Warehouse:** Jl. Diponegoro No.12, Babadan, Bantul, Kec. Bantul, Kabupaten Bantul, DIY 55711, Indonesia
+- **Coordinates:** -7.8805552, 110.3258796
+- **WhatsApp / Phone (24/7):** +62 856-4276-0440 (https://wa.me/6285642760440)
+- **Email:** dhanispro@gmail.com
+- **Instagram:** https://www.instagram.com/soundsystemjogja.id/
+- **Google Maps:** https://maps.app.goo.gl/azYrc1UHZZUAFsjX9 (Rating 4.8 / 5.0 from 12 verified Google Maps reviews)
+- **Service Area:** Kota Yogyakarta, Sleman, Bantul, Kulon Progo, Gunungkidul, Klaten, Magelang, Purworejo, and Solo.
+
+## Key Web Views
+
+- [Beranda & Kalkulator Estimasi](https://www.soundsystemjogja.id/#home): Service overview, deterministic package estimator, portfolio highlights, verified reviews, Bantul HQ map, and official FAQs.
+- [Katalog Perlengkapan Event](https://www.soundsystemjogja.id/#catalog): Searchable catalog covering Sound System, Mixer & Audio Control, Wireless Microphone, Stage Lighting & LED Videotron, Musical Backline, Silent Genset, and Rigging/Stage Truss.
+- [Portofolio & Dokumentasi Event](https://www.soundsystemjogja.id/#portfolio): 12 real field photos across concerts, weddings, corporate events, campus festivals, rigging, and power systems.
+- [Dhanis AI Agent](https://www.soundsystemjogja.id/#ai-customer): Interactive event consultation grounded strictly in published catalog SKUs and rental policies.
+- [Form Permintaan Sewa](https://www.soundsystemjogja.id/#rental-request): Multi-day booking request submission to Admin for official quotation.
+- [Lacak Status Booking](https://www.soundsystemjogja.id/#my-orders): Privacy-safe order tracking using booking code and last 4 digits of applicant WhatsApp number.
+
+## Indicative Rental Categories
+
+- **Sound System:** Point Source 5.000W-10.000W (`SS-PS-10K`), Outdoor Line Array 20.000W-40.000W (`SS-LA-40K`)
+- **Mixer & Audio Control:** Digital Mixer Console 32-Channel Midas/Yamaha (`MX-DIG-32`)
+- **Mikrofon Wireless:** UHF True Diversity Microphone Shure/Sennheiser (`MIC-SH-SEN`)
+- **Lighting & LED Visual:** Stage Lighting Moving Beam 380W & Par LED (`LT-BEAM-PAR`), LED Screen Videotron P3.91 (`VD-P39-OUT`)
+- **Alat Musik & Backline:** Full Band Backline Sonor/Marshall/Roland/Ampeg (`BK-DRUM-AMP`)
+- **Genset Silent:** Silent Power Generator 45-100 kVA (`PWR-GEN-60K`)
+- **Rigging & Panggung:** Aluminium Box Truss & Modular Stage 10x8m (`RG-TRUSS-10X8`)
+
+## Rental Workflow & Commercial Terms
+
+1. Browse catalog or consult Dhanis AI Agent to draft equipment needs.
+2. Submit rental request with event start/end dates, venue location, audience count, and available electrical power.
+3. Admin verifies deterministic date availability and sends an official Quotation (PDF). Indicative web prices do not lock inventory until Admin confirms the Rental Order.
+4. Down Payment (DP) of 30% to 50% locks confirmed unit schedules; remaining balance is settled on H-0 after installation and check sound prior to event start.
+
+## Public Read-Only REST Endpoints
+
+- `GET /api/v1/health`: Service status and published product count.
+- `GET /api/v1/categories`: Active equipment categories.
+- `GET /api/v1/products`: Published equipment catalog (`?category=<slug>&q=<keyword>`).
+- `GET /api/v1/products/{sku_or_slug}`: Single published equipment detail.
+- `GET /api/v1/inventory/availability?sku=<SKU>&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`: Deterministic available unit count excluding locked bookings, maintenance, damaged, and buffer units.
+- `GET /api/v1/bookings/track?code=<BOOKING_CODE>&wa=<LAST_4_DIGITS>`: Privacy-masked status lookup.
+
+## Privacy & Access Boundaries
+
+- Internal portals (`Admin`, `Staff`, `Owner`) require server-side authenticated HttpOnly sessions and are excluded from automated crawling.
+- Never submit real sensitive financial credentials through public chat forms; official payment confirmation uses verified bank transfer receipts uploaded inside authenticated customer sessions or confirmed directly with Admin.

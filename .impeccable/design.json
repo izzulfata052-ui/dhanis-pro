@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-04T10:28:00+07:00",
+  "title": "Design System: Dhanis Pro",
+  "extensions": {
+    "colorMeta": {
+      "studio-ground": {
+        "role": "neutral",
+        "displayName": "Warm Studio Paper",
+        "canonical": "#F6F5F1",
+        "tonalRamp": ["#171614", "#2B2926", "#524F4A", "#66635D", "#9B968E", "#D9D6CE", "#ECEAE4", "#F6F5F1"]
+      },
+      "anchor-carbon": {
+        "role": "neutral",
+        "displayName": "Studio Charcoal Anchor",
+        "canonical": "#161514",
+        "tonalRamp": ["#121110", "#161514", "#181715", "#1F1D1B", "#22201D", "#32302C", "#8F8A82", "#F4F3EF"]
+      },
+      "stage-crimson": {
+        "role": "primary",
+        "displayName": "Stage Crimson",
+        "canonical": "#A31F24",
+        "tonalRamp": ["#5E0E12", "#86161B", "#A31F24", "#B82329", "#D03037", "#FF8E88", "#FFB4B0", "#FBF0F0"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display (Self-Hosted Familjen Grotesk)", "purpose": "Split Hero & view H1." },
+      "headline": { "displayName": "Headline", "purpose": "Secondary route headings." },
+      "title": { "displayName": "Title", "purpose": "Section & modal headings." },
+      "body": { "displayName": "Body (Self-Hosted Source Sans 3)", "purpose": "Indonesian prose, tabular prices, specs, and AI replies." },
+      "label": { "displayName": "System Code", "purpose": "Strict SKU and booking IDs only." }
+    },
+    "shadows": [
+      { "name": "shadow-none", "value": "none", "purpose": "Default flat elevation on cards, nota sheet, and filters." },
+      { "name": "shadow-md", "value": "0 8px 24px rgba(20, 21, 23, 0.12)", "purpose": "Toasts." },
+      { "name": "shadow-lg", "value": "0 18px 42px rgba(20, 21, 23, 0.24)", "purpose": "Modals, lightbox, and mobile drawer." }
+    ],
+    "motion": [
+      { "name": "ease-out-architectural", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Subtle hover border and photo scale." },
+      { "name": "duration-micro", "value": "160ms", "purpose": "Control state transitions." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "900px" },
+      { "name": "xl", "value": "1100px" },
+      { "name": "max", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Carbon Ink action button avoiding bright SaaS-blue saturation across card grids.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">Lihat Daftar Alat</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border-radius: 5px; border: 1px solid #171614; background: #171614; color: #FFFFFF; font-family: 'Source Sans 3', sans-serif; font-size: 0.875rem; font-weight: 700; cursor: pointer; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Clean outlined secondary action.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\">Tanya Dhanis AI</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border-radius: 5px; border: 1px solid #66635D; background: #FFFFFF; color: #171614; font-family: 'Source Sans 3', sans-serif; font-size: 0.875rem; font-weight: 700; cursor: pointer; }"
+    },
+    {
+      "name": "Selected Filter / Option Toggle",
+      "kind": "chip",
+      "refersTo": "chip-selected",
+      "description": "Stage Crimson active fill state indicator in Light and Dark themes.",
+      "html": "<button type=\"button\" class=\"ds-chip\" aria-pressed=\"true\">Stage Lighting</button>",
+      "css": ".ds-chip { min-height: 44px; padding: 8px 14px; border-radius: 5px; border: 1px solid #A31F24; background: #A31F24; color: #FFFFFF; font-family: 'Source Sans 3', sans-serif; font-size: 0.875rem; font-weight: 700; cursor: pointer; }"
+    },
+    {
+      "name": "Directory Row",
+      "kind": "nav",
+      "refersTo": "card-surface",
+      "description": "Clean category directory row.",
+      "html": "<button type=\"button\" class=\"ds-dir-row\"><span class=\"ds-dir-title\">Sound System</span><span class=\"ds-dir-count\">2 paket</span></button>",
+      "css": ".ds-dir-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 14px 8px; border: 0; border-bottom: 1px solid #D9D6CE; background: transparent; color: #171614; font-family: 'Familjen Grotesk', sans-serif; cursor: pointer; }"
+    },
+    {
+      "name": "Equipment Card",
+      "kind": "card",
+      "refersTo": "card-surface",
+      "description": "Flat 1px bordered equipment card with unobstructed photo and tabular Source Sans 3 figures.",
+      "html": "<article class=\"ds-card\"><h3 class=\"ds-card-title\">Paket Sound System Line Array 20.000W - 40.000W</h3><div class=\"ds-card-price\">Rp 7.500.000</div></article>",
+      "css": ".ds-card { background: #FFFFFF; color: #171614; border: 1px solid #D9D6CE; border-radius: 8px; padding: 20px; } .ds-card-price { font-family: 'Source Sans 3', sans-serif; font-variant-numeric: tabular-nums; font-weight: 700; color: #A31F24; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Warm Studio Paper & Stage Crimson",
+    "overview": "Dhanis Pro uses 100% self-hosted Familjen Grotesk & Source Sans 3 typography over temperature-unified warm limestone studio surfaces (#F6F5F1 / #FFFFFF / #ECEAE4 in light; #121110 / #181715 / #22201D in dark), Charcoal Obsidian CTAs (#171614), solid Stage Crimson active fills (#A31F24 light / #B82329 dark with #FFFFFF text), and high-contrast Stage Coral text ink (#FF8E88) reserved for inline links and prices on dark mode.",
+    "keyCharacteristics": [
+      "Zero external Google Fonts blocking or fallback to system fonts.",
+      "Zero excessive blue/cyan saturation on repeated catalog/filter buttons.",
+      "Zero eyebrow pills above headings, zero bracketed category code costumes, zero wireframe dashed empty states, zero broken obsidian variables."
+    ],
+    "rules": [
+      {
+        "name": "Restrained Accent Dosage",
+        "body": "Keep repeated primary CTAs matte Carbon Ink (#141517 light / #F3F4F6 dark) and reserve Stage Carmine (#9E2228 / #F59E9B) strictly for active tabs, focus, links, and totals.",
+        "section": "colors"
+      },
+      {
+        "name": "Self-Hosted Typography Rule",
+        "body": "Serve Familjen Grotesk and Source Sans 3 directly from /assets/fonts/*.woff2.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Keep all WCAG AA/AAA ratios verified after any token change.",
+      "Preserve clean Nota Estimator, unobstructed photography, and all operational RBAC flows."
+    ],
+    "donts": [
+      "Don't re-introduce --color-obsidian, #2DD4BF, [SND] bracket badges, dashed wireframe state boxes, or external Google Fonts links."
+    ]
+  }
+}

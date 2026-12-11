@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, follow">
+  <meta name="theme-color" content="#161514">
+  <title>Halaman Tidak Ditemukan (404) | Dhanis Pro</title>
+  <style>
+    @font-face {
+      font-family: 'Familjen Grotesk';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url('/assets/fonts/familjen-grotesk-700.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Source Sans 3';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('/assets/fonts/source-sans-3-400.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Source Sans 3';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url('/assets/fonts/source-sans-3-700.woff2') format('woff2');
+    }
+    :root {
+      color-scheme: light dark;
+      --bg: #F6F5F1;
+      --surface: #FFFFFF;
+      --border: #D9D6CE;
+      --border-strong: #66635D;
+      --ink: #171614;
+      --ink-muted: #524F4A;
+      --primary: #171614;
+      --primary-hover: #2C2A27;
+      --primary-text: #FFFFFF;
+      --accent: #A31F24;
+      --tint: #FBF0F0;
+      --tint-ink: #86161B;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121110;
+        --surface: #181715;
+        --border: #32302C;
+        --border-strong: #8F8A82;
+        --ink: #FFFFFF;
+        --ink-muted: #FFFFFF;
+        --primary: #F4F3EF;
+        --primary-hover: #FFFFFF;
+        --primary-text: #121110;
+        --accent: #FFFFFF;
+        --tint: #381719;
+        --tint-ink: #FFFFFF;
+      }
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      line-height: 1.6;
+    }
+    ::selection { background: var(--accent); color: var(--primary-text); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    header {
+      background: var(--surface);
+      color: var(--ink);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+    }
+    .bar {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      font-family: 'Familjen Grotesk', system-ui, sans-serif;
+      color: var(--ink);
+      text-decoration: none;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand-tag {
+      font-size: 0.78rem;
+      color: var(--accent);
+      margin-left: 8px;
+      font-weight: 700;
+    }
+    main {
+      flex: 1;
+      width: 100%;
+      max-width: 720px;
+      margin: 48px auto;
+      padding: 0 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 32px 26px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 4px;
+      background: var(--tint);
+      color: var(--tint-ink);
+      margin-bottom: 14px;
+    }
+    h1 {
+      font-family: 'Familjen Grotesk', system-ui, sans-serif;
+      margin: 0 0 12px;
+      font-size: clamp(1.6rem, 2.8vw, 2.2rem);
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+      text-wrap: balance;
+    }
+    p {
+      margin: 0 0 22px;
+      color: var(--ink-muted);
+      max-width: 58ch;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: var(--primary-text);
+      border-color: var(--primary);
+    }
+    .btn-primary:hover {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+    .btn-secondary:hover {
+      border-color: var(--accent);
+    }
+    footer {
+      border-top: 1px solid #323743;
+      background: #14161B;
+      color: #C6CAD2;
+      padding: 20px;
+      font-size: 0.85rem;
+    }
+    footer strong { color: #F3F4F6; }
+    footer a {
+      color: #F59E9B;
+      text-underline-offset: 0.2em;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <a class="brand" href="/">DHANIS PRODUCTION <span class="brand-tag">Dhanis Pro</span></a>
+      <a class="btn btn-primary" href="https://wa.me/6285642760440?text=Halo+Dhanis+Production%2C+saya+membutuhkan+bantuan+sewa+perlengkapan+event." target="_blank" rel="noopener noreferrer">WhatsApp 24 Jam</a>
+    </div>
+  </header>
+
+  <main tabindex="-1">
+    <section class="card" aria-labelledby="err-heading">
+      <span class="badge">HTTP 404 | HALAMAN TIDAK DITEMUKAN</span>
+      <h1 id="err-heading">Halaman tidak ditemukan</h1>
+      <p>
+        Tautan yang Anda buka mungkin sudah berpindah atau alamatnya keliru. Kembali ke beranda untuk melihat daftar peralatan, menghitung perkiraan paket, atau hubungi tim kami di Bantul lewat WhatsApp.
+      </p>
+      <div class="actions">
+        <a class="btn btn-primary" href="/">Kembali ke Beranda</a>
+        <a class="btn btn-secondary" href="/#catalog">Lihat Daftar Alat</a>
+        <a class="btn btn-secondary" href="https://wa.me/6285642760440?text=Halo+Dhanis+Production%2C+saya+ingin+bertanya+seputar+sewa+perlengkapan+event." target="_blank" rel="noopener noreferrer">WhatsApp 24 Jam</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="bar">
+      <span><strong>Dhanis Production</strong> | Jl. Diponegoro No.12, Babadan, Bantul, DIY 55711</span>
+      <span>Telp/WA: <a href="https://wa.me/6285642760440" target="_blank" rel="noopener noreferrer">(+62) 856-4276-0440</a> | Email: <a href="mailto:dhanispro@gmail.com">dhanispro@gmail.com</a></span>
+    </div>
+  </footer>
+</body>
+</html>

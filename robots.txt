@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+Allow: /llms.txt
+Disallow: /api/
+Disallow: /admin/
+Disallow: /storage/
+Disallow: /backups/
+Disallow: /dist/
+Disallow: /tests/
+Disallow: /database/
+Disallow: /scripts/
+Disallow: /docs/
+Disallow: /logs/
+Disallow: /anti-slop/
+Disallow: /.agents/
+Disallow: /.impeccable/
+
+Sitemap: https://www.soundsystemjogja.id/sitemap.xml

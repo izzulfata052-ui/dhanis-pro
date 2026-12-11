@@ -1,0 +1,2 @@
+# Defense-in-depth: block all direct HTTP access to uploaded proofs and internal storage.
+Require all denied

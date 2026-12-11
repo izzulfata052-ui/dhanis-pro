@@ -1,0 +1,187 @@
+/* Dhanis Pro Design Tokens: Warm Studio Paper & Stage Crimson (100% Self-Hosted Fonts, WCAG AA/AAA). */
+
+@font-face {
+  font-family: 'Familjen Grotesk';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../assets/fonts/familjen-grotesk-600.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Familjen Grotesk';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../assets/fonts/familjen-grotesk-700.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/source-sans-3-400.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../assets/fonts/source-sans-3-600.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../assets/fonts/source-sans-3-700.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: light;
+  --color-primary: #171614;
+  --color-primary-hover: #2C2A27;
+  --color-primary-text: #FFFFFF;
+  --color-secondary: #2B2926;
+
+  --color-accent: #A31F24;
+  --color-accent-hover: #86161B;
+  --color-accent-subtle: #FBF0F0;
+  --color-accent-text: #FFFFFF;
+  --color-accent-ink: #A31F24;
+  --color-accent-ink-hover: #86161B;
+
+  --color-bg: #F6F5F1;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #ECEAE4;
+  --color-anchor-dark: #161514;
+  --color-anchor-surface: #1F1D1B;
+  --color-anchor-border: #35322E;
+  --color-anchor-link: #FFFFFF;
+  --color-anchor-link-hover: #D6D3CD;
+  --color-anchor-ink: #F4F3EF;
+  --color-anchor-muted: #C7C3BC;
+
+  --color-border: #D9D6CE;
+  --color-border-strong: #66635D;
+  --color-text-primary: #171614;
+  --color-text-secondary: #524F4A;
+  --color-text-on-dark: #F4F3EF;
+  --color-text-on-dark-muted: #C7C3BC;
+
+  --color-success: #146C36;
+  --color-success-bg: #ECFDF3;
+  --color-warning: #8A4505;
+  --color-warning-bg: #FFF8EB;
+  --color-error: #B42318;
+  --color-error-bg: #FEF3F2;
+  --color-info: #1D3557;
+  --color-info-bg: #EDF2F8;
+  --color-disabled: #4E5157;
+  --color-disabled-bg: #E2E3DF;
+
+  --font-display: 'Familjen Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'Cascadia Mono', Consolas, monospace;
+
+  --text-display: clamp(2.05rem, 3.9vw, 3.4rem);
+  --text-h1: clamp(1.55rem, 2.6vw, 2.2rem);
+  --text-h2: clamp(1.28rem, 1.9vw, 1.65rem);
+  --text-h3: 1.1rem;
+  --text-h4: 1rem;
+  --text-body-lg: 1.0625rem;
+  --text-body: 0.95rem;
+  --text-sm: 0.875rem;
+  --text-xs: 0.78rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+
+  --shadow-none: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --duration-press: 90ms;
+  --duration-out: 120ms;
+  --duration-micro: 150ms;
+  --duration-fast: 160ms;
+  --duration-normal: 220ms;
+  --duration-panel-out: 140ms;
+  --duration-slow: 340ms;
+  --duration-media-in: 520ms;
+
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-header: 120;
+  --z-drawer: 200;
+  --z-modal: 300;
+  --z-toast: 400;
+
+  --header-height: 68px;
+  --bottom-nav-height: 64px;
+  --sidebar-width: 264px;
+  --container-max: 1280px;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-primary: #F4F3EF;
+  --color-primary-hover: #FFFFFF;
+  --color-primary-text: #121110;
+  --color-secondary: #24221F;
+
+  --color-accent: #B82329;
+  --color-accent-hover: #D03037;
+  --color-accent-subtle: #381719;
+  --color-accent-text: #FFFFFF;
+  --color-accent-ink: #FFFFFF;
+  --color-accent-ink-hover: #FFFFFF;
+
+  --color-bg: #121110;
+  --color-surface: #181715;
+  --color-surface-subtle: #22201D;
+  --color-anchor-dark: #161514;
+  --color-anchor-surface: #1F1D1B;
+  --color-anchor-border: #35322E;
+  --color-anchor-link: #FFFFFF;
+  --color-anchor-link-hover: #FFFFFF;
+  --color-anchor-ink: #FFFFFF;
+  --color-anchor-muted: #FFFFFF;
+
+  --color-border: #32302C;
+  --color-border-strong: #8F8A82;
+  --color-text-primary: #FFFFFF;
+  --color-text-secondary: #FFFFFF;
+  --color-text-on-dark: #FFFFFF;
+  --color-text-on-dark-muted: #FFFFFF;
+
+  --color-success: #4ADE80;
+  --color-success-bg: #11281B;
+  --color-warning: #FBBF24;
+  --color-warning-bg: #2B2009;
+  --color-error: #F87171;
+  --color-error-bg: #2E1517;
+  --color-info: #93C5FD;
+  --color-info-bg: #1A2742;
+  --color-disabled: #FFFFFF;
+  --color-disabled-bg: #2C303A;
+}
