@@ -25,6 +25,7 @@ import {
   apiJson,
   apiStreamAi,
   syncCatalogFromLocalApi,
+  syncPortfolioFromLocalApi,
   syncCustomerPortalData,
   hydrateServerSession,
   performServerLogout,
@@ -930,10 +931,11 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (btn.dataset.lightboxPf) {
-    const pfIdx = PORTFOLIO_ITEMS.findIndex((p) => p.id === btn.dataset.lightboxPf);
+    const pfSource = Array.isArray(state.portfolioItems) && state.portfolioItems.length > 0 ? state.portfolioItems : PORTFOLIO_ITEMS;
+    const pfIdx = pfSource.findIndex((p) => p.id === btn.dataset.lightboxPf);
     if (pfIdx >= 0) {
       openLightbox(
-        PORTFOLIO_ITEMS.map((p) => ({ src: p.src, title: p.title, subtitle: `${p.categoryLabel} | ${p.subtitle}` })),
+        pfSource.map((p) => ({ src: p.src, title: p.title, subtitle: `${p.categoryLabel} | ${p.subtitle}` })),
         pfIdx,
         'Galeri Dokumentasi Event'
       );
@@ -1146,6 +1148,12 @@ fontsReadyPromise.finally(() => dismissInitialPreloader());
 
 syncCatalogFromLocalApi(() => {
   if (['catalog', 'product-detail', 'home'].includes(state.route)) {
+    renderApp();
+  }
+});
+
+syncPortfolioFromLocalApi(() => {
+  if (['home', 'portfolio'].includes(state.route)) {
     renderApp();
   }
 });

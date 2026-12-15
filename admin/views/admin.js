@@ -1,7 +1,140 @@
 import { calculateAvailability } from '../../js/ai-agent.js';
-import { esc, formatSafeMarkdown, rp, statusBadge, assetPath } from '../../js/core/utils.js';
+import { esc, formatSafeMarkdown, rp, statusBadge, assetPath, todayISO } from '../../js/core/utils.js';
 import { state, calcItemsSubtotal, getInvoiceMetrics } from '../../js/core/state.js';
 import { renderWorkspaceNotice, renderBrandLoader } from '../../js/core/ui.js';
+
+function normalizeWaNumber(raw) {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0')) return '62' + digits.slice(1);
+  if (digits.startsWith('8')) return '62' + digits;
+  return digits;
+}
+
+export function buildAdminWaUrl(kind, data) {
+  const phone = normalizeWaNumber(data?.whatsapp || '');
+  if (!phone) return '';
+  let text = '';
+  if (kind === 'booking') {
+    text = `Halo ${data.customerName || 'Kak'}, kami dari Tim Dhanis Production terkait permintaan sewa ${data.id || ''} (${data.eventName || data.eventType || 'acara'}) tanggal ${data.startDate || ''}. Apakah ada detail tambahan yang ingin disesuaikan?`;
+  } else if (kind === 'quotation') {
+    text = `Halo ${data.customerName || 'Kak'}, kami telah menerbitkan penawaran resmi ${data.number || ''} (v${data.version || 1}) untuk booking ${data.bookingId || ''} senilai ${rp(data.grandTotal || 0)}, berlaku hingga ${data.validUntil || '-'}. Mohon konfirmasi jika sudah sesuai agar jadwal dapat kami kunci.`;
+  } else if (kind === 'invoice') {
+    text = `Halo ${data.customerName || 'Kak'}, mengingatkan tagihan resmi ${data.number || ''} (Order ${data.orderNumber || ''}) dengan sisa pembayaran ${rp(data.remaining ?? data.remainingAmount ?? 0)}, jatuh tempo ${data.dueDate || '-'}. Terima kasih atas kerja samanya.`;
+  }
+  return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+}
+
+function getMonthGrid(ym) {
+  const match = /^(\d{4})-(\d{2})$/.exec(String(ym || ''));
+  const now = new Date();
+  const year = match ? Number(match[1]) : now.getFullYear();
+  const month = match ? Number(match[2]) : now.getMonth() + 1;
+  const firstDay = new Date(year, month - 1, 1);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const mondayOffset = (firstDay.getDay() + 6) % 7;
+  const pad = (n) => String(n).padStart(2, '0');
+  const monthLabel = firstDay.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  const cells = [];
+  for (let i = 0; i < mondayOffset; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${year}-${pad(month)}-${pad(d)}`;
+    const dow = new Date(year, month - 1, d).getDay();
+    cells.push({ day: d, iso, isWeekend: dow === 0 || dow === 6 });
+  }
+  return { year, month, monthLabel, cells };
+}
+
+function renderMonthlyCalendarHtml() {
+  const grid = getMonthGrid(state.calendarMonth);
+  const today = todayISO();
+  const selected = state.calendarSelectedDate || today;
+  const pool = Array.isArray(state.calendarBookings) && state.calendarBookings.length > 0 ? state.calendarBookings : state.bookings.map((b) => ({
+    bookingCode: b.id,
+    eventName: b.eventName || b.eventType,
+    customerName: b.customerName,
+    venue: b.venue,
+    startDate: b.startDate,
+    endDate: b.endDate || b.startDate,
+    status: b.status,
+    items: b.items || []
+  }));
+  const dayEvents = (iso) => pool.filter((b) => b.startDate <= iso && (b.endDate || b.startDate) >= iso);
+  const selectedEvents = dayEvents(selected);
+
+  const flagshipKeywords = [
+    { label: 'Line Array', match: (e) => /line\s*array/i.test(e.name || e.id) },
+    { label: 'Genset', match: (e) => /genset/i.test(e.name || e.id) },
+    { label: 'LED Videotron', match: (e) => /led|videotron/i.test(e.name || e.id) },
+    { label: 'Rigging', match: (e) => /rigging|panggung/i.test(e.name || e.id) }
+  ];
+  const stockSummary = flagshipKeywords.map((fk) => {
+    const matchedEq = state.equipment.filter(fk.match);
+    const total = matchedEq.reduce((s, e) => s + Math.max(0, Number(e.totalUnits || 0) - Number(e.maintenanceUnits || 0) - Number(e.damagedUnits || 0) - Number(e.bufferUnits || 0)), 0);
+    const eqIds = new Set(matchedEq.flatMap((e) => [e.id, e.slug, e.dbId].filter(Boolean)));
+    const booked = selectedEvents.reduce((s, ev) => {
+      return s + (ev.items || []).filter((it) => eqIds.has(it.equipmentId)).reduce((qs, it) => qs + Number(it.qty || 1), 0);
+    }, 0);
+    const avail = Math.max(0, total - booked);
+    return { label: fk.label, total, booked, avail, hasConflict: matchedEq.length > 0 && booked >= total && booked > 0 };
+  });
+
+  return `
+    <div class="card">
+      <div class="admin-calendar-header">
+        <button type="button" class="btn btn-secondary" data-cal-step="-1" aria-label="Bulan sebelumnya">&laquo; Prev</button>
+        <h2 style="margin:0;text-transform:capitalize;">${esc(grid.monthLabel)}</h2>
+        <button type="button" class="btn btn-secondary" data-cal-step="1" aria-label="Bulan berikutnya">Next &raquo;</button>
+      </div>
+      <div class="admin-calendar-grid" role="grid" aria-label="Kalender jadwal event bulanan">
+        ${['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((w, idx) => `<div class="admin-cal-weekday${idx >= 5 ? ' is-weekend' : ''}">${w}</div>`).join('')}
+        ${grid.cells
+          .map((c) => {
+            if (!c) return '<div class="admin-cal-cell is-empty" aria-hidden="true"></div>';
+            const evs = dayEvents(c.iso);
+            const classes = [
+              'admin-cal-cell',
+              c.isWeekend ? 'is-weekend' : '',
+              c.iso === today ? 'is-today' : '',
+              c.iso === selected ? 'is-selected' : '',
+              evs.length > 0 ? 'has-events' : ''
+            ].filter(Boolean).join(' ');
+            return `
+              <button type="button" class="${classes}" data-cal-day="${esc(c.iso)}" aria-pressed="${c.iso === selected}">
+                <span class="admin-cal-day-num mono">${c.day}</span>
+                ${evs.length > 0 ? `<span class="badge ${evs.length >= 2 ? 'badge-warning' : 'badge-info'} admin-cal-badge">${evs.length} event</span>` : ''}
+              </button>`;
+          })
+          .join('')}
+      </div>
+      <div class="admin-cal-day-detail">
+        <div>
+          <h3 style="margin:0 0 8px;">Agenda Tanggal <span class="mono">${esc(selected)}</span> (${selectedEvents.length} event)</h3>
+          ${
+            selectedEvents.length === 0
+              ? '<p style="margin:0;color:var(--color-text-secondary);font-size:0.88rem;">Tidak ada event terjadwal pada tanggal ini.</p>'
+              : `<ul class="spec-list">${selectedEvents.map((ev) => `<li class="spec-row"><span><strong class="mono">${esc(ev.bookingCode)}</strong> ${esc(ev.eventName)}<br><span style="font-size:0.8rem;color:var(--color-text-secondary);">${esc(ev.customerName)} · ${esc(ev.venue)}</span></span><span>${statusBadge(ev.status)}</span></li>`).join('')}</ul>`
+          }
+        </div>
+        <div>
+          <h3 style="margin:0 0 8px;">Ketersediaan Unit Utama (${esc(selected)})</h3>
+          <div class="grid-2" style="gap:8px;">
+            ${stockSummary
+              .map(
+                (st) => `
+              <div style="padding:10px;border:1px solid var(--color-border);border-radius:6px;background:var(--color-surface);">
+                <div style="font-weight:700;font-size:0.86rem;">${esc(st.label)}</div>
+                <div class="mono" style="font-size:0.8rem;margin-top:4px;">Terpakai: ${st.booked} / ${st.total} siap</div>
+                <span class="badge ${st.hasConflict ? 'badge-error' : st.avail > 0 ? 'badge-success' : 'badge-neutral'}" style="margin-top:6px;">${st.hasConflict ? 'Bentrok / Penuh' : `${st.avail} tersedia`}</span>
+              </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
 
 export function renderAdminDashboard() {
   const submitted = state.bookings.filter((b) => b.status === 'Submitted').length;
@@ -78,6 +211,12 @@ export function renderAdminBookings() {
     state.bookingFilter === 'all'
       ? state.bookings
       : state.bookings.filter((b) => b.status === state.bookingFilter);
+  const pg = state.workspaceMeta?.pagination || {
+    page: state.workspacePage || 1,
+    limit: state.workspaceLimit || 25,
+    bookingsTotal: state.bookings.length,
+    bookingsPages: 1
+  };
 
   return `
     <div class="page-header">
@@ -85,13 +224,31 @@ export function renderAdminBookings() {
         <h1>Manajemen Permintaan &amp; Booking</h1>
         <p class="page-desc">Alur proses sewa: Masuk -> Penawaran Dikirim -> Disetujui Klien -> Jadwal Terkunci -> Berjalan -> Selesai.</p>
       </div>
-      <div class="page-actions">
+      <div class="page-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary" id="open-manual-booking-btn">+ Booking Manual (WA)</button>
         <button type="button" class="btn btn-secondary" id="toggle-booking-view">${state.bookingViewMode === 'list' ? 'Tampilan Kalender' : 'Tampilan Daftar'}</button>
       </div>
     </div>
 
+    <form id="admin-booking-search-form" class="admin-toolbar" novalidate>
+      <div class="form-group" style="margin:0;flex:2;min-width:200px;">
+        <label for="admin-bk-search" class="sr-only">Cari booking, klien, atau venue</label>
+        <input id="admin-bk-search" type="search" class="form-control" placeholder="Cari kode BK, nama klien, acara, venue..." value="${esc(state.workspaceQuery || '')}">
+      </div>
+      <div class="form-group" style="margin:0;min-width:140px;">
+        <label for="admin-bk-from" class="sr-only">Dari tanggal</label>
+        <input id="admin-bk-from" type="date" class="form-control" value="${esc(state.workspaceDateFrom || '')}" title="Dari tanggal acara">
+      </div>
+      <div class="form-group" style="margin:0;min-width:140px;">
+        <label for="admin-bk-to" class="sr-only">Sampai tanggal</label>
+        <input id="admin-bk-to" type="date" class="form-control" value="${esc(state.workspaceDateTo || '')}" title="Sampai tanggal acara">
+      </div>
+      <button type="submit" class="btn btn-primary">Filter</button>
+      ${state.workspaceQuery || state.workspaceDateFrom || state.workspaceDateTo ? '<button type="button" id="admin-bk-reset-btn" class="btn btn-secondary">Reset</button>' : ''}
+    </form>
+
     <div class="tabs-bar" role="group" aria-label="Filter status booking">
-      ${['all', 'Submitted', 'Quotation Sent', 'Approved', 'Confirmed', 'In Progress', 'Completed']
+      ${['all', 'Submitted', 'Reviewing', 'Quotation Sent', 'Approved', 'Confirmed', 'In Progress', 'Completed', 'Rejected', 'Cancelled']
         .map(
           (st) => `<button type="button" class="tab-btn" aria-pressed="${state.bookingFilter === st}" data-bk-filter="${st}">${st === 'all' ? 'Semua' : st}</button>`
         )
@@ -100,37 +257,33 @@ export function renderAdminBookings() {
 
     ${
       state.bookingViewMode === 'calendar'
-        ? `<div class="card">
-            <h2>Jadwal Booking Terurut Tanggal</h2>
-            <ul class="spec-list">
-              ${[...state.bookings]
-                .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
-                .map(
-                  (b) => `<li class="spec-row"><span><strong class="mono">${esc(b.startDate)}${b.endDate && b.endDate !== b.startDate ? ` s/d ${esc(b.endDate)}` : ''}</strong> | ${esc(b.eventName || b.eventType)} (${esc(b.venue)})</span><span>${statusBadge(b.status)}</span></li>`
-                )
-                .join('')}
-            </ul>
-          </div>`
+        ? renderMonthlyCalendarHtml()
         : `<div style="display:grid;gap:16px;">
             ${
               list.length === 0
-                ? `<div class="state-box"><p>Tidak ada permintaan pada status ini.</p></div>`
+                ? `<div class="state-box"><p>Tidak ada permintaan pada status atau filter ini.</p></div>`
                 : list
                     .map((b) => {
-                      const hasQt = state.quotations.find((q) => q.bookingId === b.id);
+                      const activeQt = state.quotations.find((q) => q.bookingId === b.id && q.status !== 'Superseded')
+                        || state.quotations.find((q) => q.bookingId === b.id);
                       const hasRo = state.rentalOrders.find((r) => r.bookingId === b.id);
                       const hasInv = state.invoices.find((i) => i.bookingId === b.id);
                       const items = b.items || [];
+                      const isLocked = ['Confirmed', 'In Progress', 'Completed', 'Cancelled', 'Rejected'].includes(b.status);
+                      const isFinal = ['Completed', 'Cancelled', 'Rejected'].includes(b.status);
+                      const waUrl = buildAdminWaUrl('booking', b);
                       return `
                   <article class="card">
                     <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
                       <div>
                         <span class="mono" style="font-weight:700;">${esc(b.id)}</span> | <span style="font-size:0.82rem;color:var(--color-text-secondary);">Sumber: ${esc(b.source)}</span>
+                        ${b.assignedStaffName ? ` | <span class="badge badge-neutral">PIC: ${esc(b.assignedStaffName)}</span>` : ''}
                         <h2 style="margin:4px 0;font-size:1.15rem;">${esc(b.eventName || b.eventType)}</h2>
                         <div style="font-size:0.85rem;color:var(--color-text-secondary);">${esc(b.customerName)} (${esc(b.whatsapp)}) | <span class="mono">${esc(b.startDate)}${b.endDate && b.endDate !== b.startDate ? ` s/d ${esc(b.endDate)}` : ''}</span> | ${esc(b.venue)}</div>
                       </div>
                       <div>${statusBadge(b.status)}</div>
                     </div>
+                    ${b.rejectionReason ? `<div class="alert alert-error" style="margin:0 0 10px;"><strong>Alasan ${esc(b.status)}:</strong> ${esc(b.rejectionReason)}</div>` : ''}
                     <p style="font-size:0.875rem;">Item (${items.length}): ${
                       items.length > 0
                         ? items
@@ -142,18 +295,31 @@ export function renderAdminBookings() {
                         : 'Belum ada item'
                     } | Estimasi Item: <strong class="mono">${rp(calcItemsSubtotal(items))}</strong></p>
                     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
-                      ${!hasQt && ['Submitted', 'Under Review'].includes(b.status) ? `<button type="button" class="btn btn-primary" data-create-qt="${esc(b.id)}">Buat &amp; Kirim Quotation</button>` : ''}
-                      ${hasQt ? `<button type="button" class="btn btn-secondary" data-preview-doc="quotation:${esc(hasQt.number)}">Preview ${esc(hasQt.number)}</button>` : ''}
-                      ${hasQt && hasQt.status === 'Sent' && b.status === 'Quotation Sent' ? `<button type="button" class="btn btn-secondary" data-approve-qt="${esc(hasQt.number)}">Tandai Disetujui Klien</button>` : ''}
+                      ${!activeQt && ['Submitted', 'Reviewing', 'Under Review'].includes(b.status) ? `<button type="button" class="btn btn-primary" data-create-qt="${esc(b.id)}">Buat &amp; Kirim Quotation</button>` : ''}
+                      ${activeQt ? `<button type="button" class="btn btn-secondary" data-preview-doc="quotation:${esc(activeQt.number)}">Preview ${esc(activeQt.number)} (v${activeQt.version || 1})</button>` : ''}
+                      ${activeQt && !isLocked && ['Sent', 'Draft'].includes(activeQt.status) ? `<button type="button" class="btn btn-secondary" data-revise-qt="${esc(b.id)}">Revisi Quotation</button>` : ''}
+                      ${activeQt && activeQt.status === 'Sent' && b.status === 'Quotation Sent' ? `<button type="button" class="btn btn-secondary" data-approve-qt="${esc(activeQt.number)}">Tandai Disetujui Klien</button>` : ''}
                       ${b.status === 'Approved' && !hasRo ? `<button type="button" class="btn btn-primary" data-confirm-ro="${esc(b.id)}">Konfirmasi Pesanan &amp; Kunci Stok</button>` : ''}
                       ${hasRo && !hasInv ? `<button type="button" class="btn btn-primary" data-issue-inv="${esc(hasRo.orderNumber)}">Terbitkan Invoice</button>` : ''}
                       ${hasInv ? `<button type="button" class="btn btn-secondary" data-preview-doc="invoice:${esc(hasInv.number)}">Lihat ${esc(hasInv.number)}</button>` : ''}
-                      <button type="button" class="btn btn-ghost" data-open-ai-bk="${esc(b.id)}">Analisis di AI Workspace</button>
+                      ${hasRo ? `<button type="button" class="btn btn-secondary" data-schedule-order="${esc(hasRo.orderNumber)}">Atur Kru &amp; Jadwal</button>` : ''}
+                      ${hasRo ? `<button type="button" class="btn btn-secondary" data-packing-list="${esc(hasRo.orderNumber)}">Surat Jalan</button>` : ''}
+                      ${!isLocked ? `<button type="button" class="btn btn-secondary" data-edit-booking="${esc(b.id)}">Ubah</button>` : ''}
+                      ${waUrl ? `<a class="btn btn-secondary" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer">Chat WA</a>` : ''}
+                      ${!isFinal ? `<button type="button" class="btn btn-danger" data-cancel-booking="${esc(b.id)}">Tolak / Batal</button>` : ''}
+                      <button type="button" class="btn btn-ghost" data-open-ai-bk="${esc(b.id)}">AI</button>
                     </div>
                   </article>`;
                     })
                     .join('')
             }
+          </div>
+          <div class="admin-pagination">
+            <span class="mono" style="font-size:0.82rem;color:var(--color-text-secondary);">Total ${pg.bookingsTotal} booking · Halaman ${pg.page} dari ${pg.bookingsPages}</span>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-secondary" data-bk-page="${Math.max(1, pg.page - 1)}" ${pg.page <= 1 ? 'disabled' : ''}>&laquo; Sebelumnya</button>
+              <button type="button" class="btn btn-secondary" data-bk-page="${Math.min(pg.bookingsPages, pg.page + 1)}" ${pg.page >= pg.bookingsPages ? 'disabled' : ''}>Berikutnya &raquo;</button>
+            </div>
           </div>`
     }
   `;
@@ -172,20 +338,25 @@ export function renderAdminCatalog() {
     </div>
     <div class="table-wrap">
       <table class="data-table responsive-cards">
-        <thead><tr><th>SKU</th><th>Nama Peralatan</th><th>Kategori</th><th>Harga Indikatif</th><th>Stok Total</th><th>Status</th><th>Aksi</th></tr></thead>
+        <thead><tr><th>Foto &amp; SKU</th><th>Nama Peralatan</th><th>Kategori</th><th>Harga Indikatif</th><th>Stok Total</th><th>Status</th><th>Aksi</th></tr></thead>
         <tbody>
           ${state.equipment
-            .map(
-              (e) => `<tr>
-              <td data-label="SKU" class="mono">${esc(e.sku)}</td>
-              <td data-label="Nama"><strong>${esc(e.name)}</strong><br><span style="font-size:0.8rem;color:var(--color-text-secondary);">${esc(e.brand)}</span></td>
+            .map((e) => {
+              const thumb = e.gallery?.[0]?.src || e.image || 'assets/images/portfolio/portfolio-01.jpg';
+              return `<tr>
+              <td data-label="SKU"><div style="display:flex;align-items:center;gap:8px;"><img src="${esc(assetPath(thumb))}" alt="${esc(e.name)}" class="admin-thumb" width="48" height="36" loading="lazy"><span class="mono">${esc(e.sku)}</span></div></td>
+              <td data-label="Nama"><strong>${esc(e.name)}</strong><br><span style="font-size:0.8rem;color:var(--color-text-secondary);">${esc(e.brand)}${e.showPrice === false ? ' · Harga tersembunyi' : ''}</span></td>
               <td data-label="Kategori">${esc(e.categoryLabel)}</td>
               <td data-label="Harga" class="mono">${rp(e.unitPrice)}</td>
               <td data-label="Stok" class="mono">${e.totalUnits} unit</td>
               <td data-label="Status">${statusBadge(e.publishStatus)}</td>
-              <td data-label="Aksi"><button type="button" class="btn btn-secondary" data-toggle-pub="${esc(e.id)}">${e.publishStatus === 'Published' ? 'Ubah ke Draft' : 'Publikasikan'}</button></td>
-            </tr>`
-            )
+              <td data-label="Aksi" style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary" data-edit-equipment="${esc(e.id)}">Edit &amp; Foto</button>
+                <button type="button" class="btn btn-secondary" data-toggle-pub="${esc(e.id)}">${e.publishStatus === 'Published' ? 'Draft' : 'Publish'}</button>
+                <button type="button" class="btn btn-danger" data-archive-equipment="${esc(e.id)}">Arsipkan</button>
+              </td>
+            </tr>`;
+            })
             .join('')}
         </tbody>
       </table>
@@ -261,11 +432,11 @@ export function renderAdminInventory() {
     <h2>Catatan Perawatan &amp; Kerusakan (Maintenance Records)</h2>
     <div class="table-wrap">
       <table class="data-table responsive-cards">
-        <thead><tr><th>SKU / Peralatan</th><th>Order</th><th>Qty</th><th>Kendala</th><th>Status</th><th>Tanggal</th></tr></thead>
+        <thead><tr><th>SKU / Peralatan</th><th>Order</th><th>Qty</th><th>Kendala</th><th>Status</th><th>Tanggal</th><th>Aksi</th></tr></thead>
         <tbody>
           ${
             state.maintenanceRecords.length === 0
-              ? '<tr><td colspan="6" style="text-align:center;color:var(--color-text-secondary);">Tidak ada catatan perawatan aktif.</td></tr>'
+              ? '<tr><td colspan="7" style="text-align:center;color:var(--color-text-secondary);">Tidak ada catatan perawatan aktif.</td></tr>'
               : state.maintenanceRecords
                   .map((m) => `<tr>
                     <td data-label="Peralatan"><span class="mono">${esc(m.sku || '')}</span> ${esc(m.equipmentName || m.equipmentId)}</td>
@@ -274,6 +445,7 @@ export function renderAdminInventory() {
                     <td data-label="Kendala">${esc(m.issue)}</td>
                     <td data-label="Status">${statusBadge(m.status)}</td>
                     <td data-label="Tanggal" class="mono">${esc(String(m.startedAt || '').slice(0, 10))}</td>
+                    <td data-label="Aksi">${m.status !== 'Resolved' ? `<button type="button" class="btn btn-primary" data-resolve-maint="${esc(m.id)}">Selesai Servis</button>` : `<span class="mono" style="font-size:0.78rem;">${esc(String(m.resolvedAt || '').slice(0, 10))}</span>`}</td>
                   </tr>`)
                   .join('')
           }
@@ -299,18 +471,23 @@ export function renderAdminQuotations() {
             state.quotations.length === 0
               ? '<tr><td colspan="7" style="text-align:center;color:var(--color-text-secondary);">Belum ada Quotation diterbitkan.</td></tr>'
               : state.quotations
-                  .map((q) => `<tr>
-                    <td data-label="No. Quotation" class="mono">${esc(q.number)}</td>
+                  .map((q) => {
+                    const waUrl = buildAdminWaUrl('quotation', q);
+                    return `<tr>
+                    <td data-label="No. Quotation" class="mono">${esc(q.number)} <span class="badge badge-neutral">v${q.version || 1}</span></td>
                     <td data-label="Booking"><strong>${esc(q.bookingId)}</strong><br><span style="font-size:0.8rem;color:var(--color-text-secondary);">${esc(q.eventName || '')} (${esc(q.customerName || '-')})</span></td>
                     <td data-label="Berlaku" class="mono">${esc(q.validUntil)}</td>
                     <td data-label="Total" class="mono">${rp(q.grandTotal)}</td>
                     <td data-label="DP" class="mono">${q.dpPercent}%</td>
                     <td data-label="Status">${statusBadge(q.status)}</td>
                     <td data-label="Aksi" style="display:flex;gap:6px;flex-wrap:wrap;">
-                      <button type="button" class="btn btn-secondary" data-preview-doc="quotation:${esc(q.number)}">Preview / PDF</button>
+                      <button type="button" class="btn btn-secondary" data-preview-doc="quotation:${esc(q.number)}">Preview PDF</button>
+                      ${waUrl ? `<a class="btn btn-secondary" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer">Kirim WA</a>` : ''}
+                      ${q.status === 'Sent' ? `<button type="button" class="btn btn-secondary" data-revise-qt="${esc(q.bookingId)}">Revisi</button>` : ''}
                       ${q.status === 'Sent' ? `<button type="button" class="btn btn-primary" data-approve-qt="${esc(q.number)}">Setujui</button>` : ''}
                     </td>
-                  </tr>`)
+                  </tr>`;
+                  })
                   .join('')
           }
         </tbody>
@@ -337,6 +514,7 @@ export function renderAdminInvoices() {
               : state.invoices
                   .map((inv) => {
                     const m = getInvoiceMetrics(inv);
+                    const waUrl = m.remaining > 0.01 ? buildAdminWaUrl('invoice', { ...inv, remaining: m.remaining }) : '';
                     return `<tr>
                       <td data-label="Invoice" class="mono">${esc(inv.number)}</td>
                       <td data-label="Order" class="mono">${esc(inv.orderNumber)}<br><span style="font-size:0.78rem;color:var(--color-text-secondary);">${esc(inv.customerName || '')}</span></td>
@@ -346,6 +524,7 @@ export function renderAdminInvoices() {
                       <td data-label="Status">${statusBadge(m.paymentStatus)}</td>
                       <td data-label="Aksi" style="display:flex;gap:6px;flex-wrap:wrap;">
                         <button type="button" class="btn btn-secondary" data-preview-doc="invoice:${esc(inv.number)}">Preview PDF</button>
+                        ${waUrl ? `<a class="btn btn-secondary" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer">Tagih WA</a>` : ''}
                         <button type="button" class="btn btn-primary" data-nav="admin-payments">Pembayaran</button>
                       </td>
                     </tr>`;
@@ -394,12 +573,13 @@ export function renderAdminPayments() {
                     <td data-label="Tahap">${esc(p.stage)}</td>
                     <td data-label="Nominal" class="mono"><strong>${rp(p.amount)}</strong></td>
                     <td data-label="Metode">${esc(p.date)} | ${esc(p.method)}<br><span class="mono" style="font-size:0.75rem;color:var(--color-text-secondary);">${esc(p.reference)}</span></td>
-                    <td data-label="Status">${statusBadge(p.status)}</td>
+                    <td data-label="Status">${statusBadge(p.status)}${p.status === 'Rejected' && p.note ? `<div style="font-size:0.75rem;color:var(--color-error);margin-top:4px;">${esc(p.note)}</div>` : ''}</td>
                     <td data-label="Aksi" style="display:flex;gap:6px;flex-wrap:wrap;">
                       ${p.proofUrl ? `<a class="btn btn-secondary" href="${esc(assetPath(p.proofUrl))}" target="_blank" rel="noopener noreferrer">Lihat Bukti</a>` : ''}
                       ${
                         p.status === 'Pending' && canRecord
-                          ? `<button type="button" class="btn btn-primary" data-verify-pay-code="${esc(p.code)}">Verifikasi &amp; Receipt</button>`
+                          ? `<button type="button" class="btn btn-primary" data-verify-pay-code="${esc(p.code)}">Verifikasi &amp; Receipt</button>
+                             <button type="button" class="btn btn-danger" data-reject-pay-code="${esc(p.code)}">Tolak Bukti</button>`
                           : p.receiptNumber
                           ? `<button type="button" class="btn btn-secondary" data-preview-doc="receipt:${esc(p.receiptNumber)}">Kuitansi (${esc(p.receiptNumber)})</button>`
                           : ''
@@ -438,6 +618,78 @@ export function renderAdminCustomers() {
                     <td data-label="WhatsApp" class="mono">${esc(c.whatsapp)}</td>
                     <td data-label="Email" class="mono">${esc(c.email || '-')}</td>
                     <td data-label="Permintaan" class="mono">${c.bookingCount} transaksi</td>
+                  </tr>`
+                  )
+                  .join('')
+          }
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+export function renderAdminCms() {
+  const items = Array.isArray(state.cmsPortfolio) ? state.cmsPortfolio : [];
+  return `
+    <div class="page-header">
+      <div>
+        <h1>Portofolio &amp; Konten Publik (CMS)</h1>
+        <p class="page-desc">Unggah dokumentasi acara terbaru. Foto yang disimpan langsung tayang pada halaman Beranda dan Portofolio website publik (<a href="../#portfolio" target="_blank" rel="noopener noreferrer">buka pratinjau</a>).</p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:24px;">
+      <h2>Tambah Dokumentasi Event Baru</h2>
+      <form id="admin-cms-form" novalidate>
+        <div class="grid-3">
+          <div class="form-group">
+            <label for="cms-title" class="form-label">Judul Dokumentasi *</label>
+            <input id="cms-title" class="form-control" placeholder="Contoh: Festival Musik Malioboro 2026" required>
+          </div>
+          <div class="form-group">
+            <label for="cms-category" class="form-label">Kategori Acara</label>
+            <select id="cms-category" class="form-control">
+              <option value="konser">Konser &amp; Festival</option>
+              <option value="wedding">Wedding &amp; Resepsi</option>
+              <option value="korporasi">Korporasi &amp; Seminar</option>
+              <option value="komunitas">Pengajian &amp; Komunitas</option>
+              <option value="lighting">Lighting &amp; Rigging</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="cms-order" class="form-label">Urutan Tampil</label>
+            <input id="cms-order" type="number" min="1" max="999" class="form-control mono" value="10">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="cms-subtitle" class="form-label">Keterangan Singkat / Lokasi *</label>
+          <input id="cms-subtitle" class="form-control" placeholder="Contoh: Line Array 20.000 Watt + LED P3.91 · Stadion Kridosono" required>
+        </div>
+        <div class="form-group">
+          <label for="cms-photo" class="form-label">Foto Dokumentasi (JPG / PNG / WebP, maks 5 MB) *</label>
+          <input id="cms-photo" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="form-control" required>
+        </div>
+        <div id="cms-form-error" class="form-error" hidden></div>
+        <button type="submit" class="btn btn-primary">Unggah &amp; Terbitkan ke Website Publik</button>
+      </form>
+    </div>
+
+    <h2>Daftar Dokumentasi CMS Aktif (${items.length})</h2>
+    <div class="table-wrap">
+      <table class="data-table responsive-cards">
+        <thead><tr><th>Foto</th><th>Judul &amp; Keterangan</th><th>Kategori</th><th>Urutan</th><th>Aksi</th></tr></thead>
+        <tbody>
+          ${
+            items.length === 0
+              ? '<tr><td colspan="5" style="text-align:center;color:var(--color-text-secondary);">Belum ada dokumentasi tambahan di CMS. Website publik saat ini menampilkan koleksi dasar.</td></tr>'
+              : items
+                  .map(
+                    (it) => `<tr>
+                    <td data-label="Foto"><img src="${esc(assetPath(it.image))}" alt="${esc(it.title)}" class="admin-thumb" width="72" height="54" loading="lazy"></td>
+                    <td data-label="Judul"><strong>${esc(it.title)}</strong><br><span style="font-size:0.82rem;color:var(--color-text-secondary);">${esc(it.subtitle)}</span></td>
+                    <td data-label="Kategori"><span class="badge badge-neutral">${esc(it.category)}</span></td>
+                    <td data-label="Urutan" class="mono">${esc(it.displayOrder)}</td>
+                    <td data-label="Aksi"><button type="button" class="btn btn-danger" data-delete-cms="${esc(it.id)}">Hapus</button></td>
                   </tr>`
                   )
                   .join('')

@@ -237,10 +237,11 @@ export function renderCustomerHome() {
   const heroNeedOptions = ['Sound System', 'Lighting', 'LED Screen', 'Genset', 'Alat Musik', 'Rigging Panggung'];
   const primaryHeroSlide = HERO_SLIDES[0];
 
+  const pfSource = Array.isArray(state.portfolioItems) && state.portfolioItems.length > 0 ? state.portfolioItems : PORTFOLIO_ITEMS;
   const visiblePortfolio = (
     state.portfolioCategory === 'all'
-      ? PORTFOLIO_ITEMS
-      : PORTFOLIO_ITEMS.filter((p) => p.category === state.portfolioCategory)
+      ? pfSource
+      : pfSource.filter((p) => p.category === state.portfolioCategory)
   ).slice(0, 6);
 
   const mapSrc = getGoogleMapEmbedUrl();
@@ -387,7 +388,7 @@ export function renderCustomerHome() {
           <h2 id="portfolio-home-heading">Dokumentasi Acara di Lapangan</h2>
           <p class="page-desc">Rekaman kegiatan produksi yang pernah kami tangani: panggung konser, resepsi pernikahan, acara kampus, ballroom kantor, dan suplai genset.</p>
         </div>
-        <button type="button" class="btn btn-secondary" data-nav="portfolio">Lihat Semua 12 Foto</button>
+        <button type="button" class="btn btn-secondary" data-nav="portfolio">Lihat Semua ${pfSource.length} Foto</button>
       </div>
       <div class="tabs-bar" style="margin-bottom:18px;border-bottom:none;padding-bottom:0;" role="group" aria-label="Filter kategori portofolio">
         ${PORTFOLIO_CATEGORIES.map(

@@ -2,6 +2,15 @@ import { esc, statusBadge } from '../../js/core/utils.js';
 import { state } from '../../js/core/state.js';
 import { renderWorkspaceNotice } from '../../js/core/ui.js';
 
+function renderOrderScheduleMeta(orderNumber) {
+  const scheds = (state.eventSchedules || []).filter((s) => s.orderNumber === orderNumber);
+  if (scheds.length === 0) return '<p style="font-size:0.82rem;color:var(--color-text-secondary);margin:8px 0 0;">PIC &amp; armada belum ditentukan Admin.</p>';
+  const lead = scheds.find((s) => s.leadStaffName)?.leadStaffName || '-';
+  const fleet = scheds.find((s) => s.fleetVehicle)?.fleetVehicle || '-';
+  const chips = scheds.map((s) => `<span class="badge badge-neutral mono">${esc(s.scheduleType)}: ${esc(String(s.scheduledAt || '').slice(0, 16))}</span>`).join(' ');
+  return `<div style="font-size:0.84rem;margin:8px 0 0;"><strong>PIC Kru:</strong> ${esc(lead)} · <strong>Armada:</strong> ${esc(fleet)}<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${chips}</div></div>`;
+}
+
 // Staff views omit all pricing and financial fields to enforce strict operational RBAC.
 export function renderStaffDashboard() {
   const opsOrders = state.rentalOrders.filter((ro) => ['Confirmed', 'In Progress'].includes(ro.status));
@@ -28,11 +37,13 @@ export function renderStaffDashboard() {
                   <span class="mono" style="font-weight:700;">${esc(ro.orderNumber)}</span>
                   <h2 style="margin:4px 0;">${esc(ro.eventName || ro.eventType)}</h2>
                   <p style="font-size:0.9rem;color:var(--color-text-secondary);margin:0;">${esc(ro.startDate)}${ro.endDate && ro.endDate !== ro.startDate ? ` s/d ${esc(ro.endDate)}` : ''} | ${esc(ro.eventTime || '-')}<br>${esc(ro.venue)}</p>
+                  ${renderOrderScheduleMeta(ro.orderNumber)}
                 </div>
                 ${statusBadge(ro.status)}
               </div>
               <div style="display:grid;gap:8px;margin-top:14px;">
                 <button type="button" class="btn btn-primary btn-lg" style="width:100%;" data-nav="staff-prep">Buka Checklist Persiapan &amp; Pengiriman</button>
+                <button type="button" class="btn btn-secondary btn-lg" style="width:100%;" data-packing-list="${esc(ro.orderNumber)}">Cetak Surat Jalan / Packing List</button>
                 <button type="button" class="btn btn-secondary btn-lg" style="width:100%;" data-nav="staff-return">Catat Pengembalian &amp; Cek Kondisi</button>
               </div>
             </article>`
@@ -59,8 +70,9 @@ export function renderStaffSchedule() {
         sched.length === 0
           ? `<div class="state-box"><p>Belum ada jadwal event terkonfirmasi.</p></div>`
           : sched
-              .map(
-                (b) => `
+              .map((b) => {
+                const ro = state.rentalOrders.find((r) => r.bookingId === b.id);
+                return `
             <article class="card">
               <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <strong class="mono">${esc(b.startDate)}${b.endDate && b.endDate !== b.startDate ? ` s/d ${esc(b.endDate)}` : ''} | ${esc(b.eventTime || '-')}</strong>
@@ -68,8 +80,10 @@ export function renderStaffSchedule() {
               </div>
               <h2 style="margin:6px 0 4px;font-size:1.1rem;">${esc(b.eventName || b.eventType)}</h2>
               <p style="margin:0;color:var(--color-text-secondary);">${esc(b.venue)} (${esc(b.venueType)}, ${esc(b.guests)} peserta)</p>
-            </article>`
-              )
+              ${ro ? renderOrderScheduleMeta(ro.orderNumber) : ''}
+              ${ro ? `<div style="margin-top:10px;"><button type="button" class="btn btn-secondary" data-packing-list="${esc(ro.orderNumber)}">Cetak Surat Jalan / Packing List</button></div>` : ''}
+            </article>`;
+              })
               .join('')
       }
     </div>
@@ -119,6 +133,7 @@ export function renderStaffPrep() {
                       ? `<div class="alert alert-success" style="margin-bottom:0;">Barang telah keluar gudang pada <strong class="mono">${esc(ro.dispatchedAt)}</strong>.</div>`
                       : `<button type="button" class="btn btn-primary btn-lg" style="width:100%;" data-dispatch-ro="${esc(ro.orderNumber)}" ${!allChecked ? 'disabled' : ''}>${allChecked ? 'Konfirmasi Barang Keluar (Dispatch)' : 'Centang Semua Item Terlebih Dahulu'}</button>`
                   }
+                  <button type="button" class="btn btn-secondary" style="width:100%;margin-top:8px;" data-packing-list="${esc(ro.orderNumber)}">Cetak Surat Jalan / Packing List</button>
                 </article>`;
               })
               .join('')

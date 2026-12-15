@@ -168,15 +168,16 @@ export function renderCatalog() {
 }
 
 export function renderPortfolio() {
+  const pfSource = Array.isArray(state.portfolioItems) && state.portfolioItems.length > 0 ? state.portfolioItems : PORTFOLIO_ITEMS;
   const items =
     state.portfolioCategory === 'all'
-      ? PORTFOLIO_ITEMS
-      : PORTFOLIO_ITEMS.filter((p) => p.category === state.portfolioCategory);
+      ? pfSource
+      : pfSource.filter((p) => p.category === state.portfolioCategory);
   return `
     <div class="page-header">
       <div>
         <h1>Portofolio &amp; Dokumentasi Event</h1>
-        <p class="page-desc">Galeri 12 dokumentasi produksi konser, wedding, acara korporasi, pentas seni kampus, rigging panggung, dan genset oleh Dhanis Production.</p>
+        <p class="page-desc">Galeri ${pfSource.length} dokumentasi produksi konser, wedding, acara korporasi, pentas seni kampus, rigging panggung, dan genset oleh Dhanis Production.</p>
       </div>
       <div class="page-actions">
         <a class="btn btn-secondary" href="https://www.instagram.com/soundsystemjogja.id/" target="_blank" rel="noopener noreferrer">Instagram @soundsystemjogja.id</a>
@@ -187,7 +188,7 @@ export function renderPortfolio() {
     <div class="catalog-toolbar">
       <div class="tabs-bar" style="margin-bottom:0;border-bottom:none;padding-bottom:0;" role="group" aria-label="Filter kategori dokumentasi">
         ${PORTFOLIO_CATEGORIES.map(
-          (pc) => `<button type="button" class="tab-btn" aria-pressed="${state.portfolioCategory === pc.slug}" data-pf-cat="${esc(pc.slug)}">${esc(pc.label)} (${pc.slug === 'all' ? PORTFOLIO_ITEMS.length : PORTFOLIO_ITEMS.filter((x) => x.category === pc.slug).length})</button>`
+          (pc) => `<button type="button" class="tab-btn" aria-pressed="${state.portfolioCategory === pc.slug}" data-pf-cat="${esc(pc.slug)}">${esc(pc.label)} (${pc.slug === 'all' ? pfSource.length : pfSource.filter((x) => x.category === pc.slug).length})</button>`
         ).join('')}
       </div>
     </div>

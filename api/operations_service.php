@@ -125,6 +125,9 @@ function ops_format_bookings(PDO $pdo, array $rows, bool $hidePrices = false): a
             'available_power_watt' => (int)($r['available_power_watt'] ?? 0),
             'notes' => $r['notes'] ?? '',
             'status' => $r['status'] ?? 'Submitted',
+            'rejectionReason' => $r['rejection_or_cancel_reason'] ?? '',
+            'assignedStaffId' => $r['assigned_staff_id'] ?? null,
+            'assignedStaffName' => $r['assigned_staff_name'] ?? '',
             'source' => $r['source'] ?? 'WebForm',
             'created_at' => $r['created_at'] ?? null,
             'item_count' => count($items),
@@ -481,20 +484,95 @@ function ops_handle_internal_workspace(PDO $pdo): never {
     $isStaff = $user['role'] === 'staff';
     $isOwner = $user['role'] === 'owner';
 
+    $q = trim((string)($_GET['q'] ?? ''));
+    $dateFrom = trim((string)($_GET['date_from'] ?? ''));
+    $dateTo = trim((string)($_GET['date_to'] ?? ''));
+    if ($dateFrom !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+        $dateFrom = '';
+    }
+    if ($dateTo !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+        $dateTo = '';
+    }
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $limit = min(100, max(10, (int)($_GET['limit'] ?? 25)));
+    $offset = ($page - 1) * $limit;
+
     $equipment = ops_fetch_equipment_list($pdo, true, $isStaff);
 
-    $bkStmt = $pdo->query(
-        "SELECT b.id, b.booking_code, b.customer_id, b.event_type, b.event_name, b.start_date, b.end_date,
+    $bkWhere = ['b.deleted_at IS NULL'];
+    $bkParams = [];
+    if ($q !== '') {
+        $qLike = '%' . $q . '%';
+        $bkWhere[] = '(b.booking_code LIKE :q1 OR b.event_name LIKE :q2 OR b.venue_address LIKE :q3 OR c.full_name LIKE :q4 OR c.organization_name LIKE :q5 OR c.whatsapp_number LIKE :q6)';
+        $bkParams[':q1'] = $qLike;
+        $bkParams[':q2'] = $qLike;
+        $bkParams[':q3'] = $qLike;
+        $bkParams[':q4'] = $qLike;
+        $bkParams[':q5'] = $qLike;
+        $bkParams[':q6'] = $qLike;
+    }
+    if ($dateFrom !== '') {
+        $bkWhere[] = 'b.end_date >= :df';
+        $bkParams[':df'] = $dateFrom;
+    }
+    if ($dateTo !== '') {
+        $bkWhere[] = 'b.start_date <= :dt';
+        $bkParams[':dt'] = $dateTo;
+    }
+    $bkWhereSql = implode(' AND ', $bkWhere);
+
+    $cntStmt = $pdo->prepare(
+        "SELECT COUNT(*) FROM bookings b INNER JOIN customers c ON c.id = b.customer_id WHERE {$bkWhereSql}"
+    );
+    $cntStmt->execute($bkParams);
+    $bookingsTotal = (int)$cntStmt->fetchColumn();
+    $bookingsPages = max(1, (int)ceil($bookingsTotal / $limit));
+
+    $bkStmt = $pdo->prepare(
+        "SELECT b.id, b.booking_code, b.customer_id, b.assigned_staff_id, b.event_type, b.event_name, b.start_date, b.end_date,
                 b.event_time, b.venue_address, b.venue_type, b.estimated_guests, b.available_power_watt, b.notes,
-                b.status, b.source, b.created_at,
-                c.full_name AS customer_name, c.organization_name, c.whatsapp_number, c.email AS customer_email
+                b.status, b.rejection_or_cancel_reason, b.source, b.created_at,
+                c.full_name AS customer_name, c.organization_name, c.whatsapp_number, c.email AS customer_email,
+                s.full_name AS assigned_staff_name
          FROM bookings b
          INNER JOIN customers c ON c.id = b.customer_id
-         WHERE b.deleted_at IS NULL
+         LEFT JOIN staff s ON s.id = b.assigned_staff_id
+         WHERE {$bkWhereSql}
          ORDER BY b.created_at DESC
-         LIMIT 100"
+         LIMIT {$limit} OFFSET {$offset}"
     );
+    $bkStmt->execute($bkParams);
     $bookings = ops_format_bookings($pdo, $bkStmt->fetchAll(), $isStaff);
+
+    $calStmt = $pdo->query(
+        "SELECT b.id, b.booking_code, b.event_name, b.event_type, b.start_date, b.end_date, b.venue_address, b.status,
+                c.full_name AS customer_name
+         FROM bookings b
+         INNER JOIN customers c ON c.id = b.customer_id
+         WHERE b.deleted_at IS NULL AND b.status NOT IN ('Cancelled', 'Rejected')
+         ORDER BY b.start_date ASC
+         LIMIT 300"
+    );
+    $calRows = $calStmt->fetchAll();
+    $calIds = array_map(static fn(array $r): string => (string)$r['id'], $calRows);
+    $calItemsMap = ops_fetch_booking_items_map($pdo, $calIds);
+    $calendarBookings = array_map(static function (array $r) use ($calItemsMap): array {
+        $items = array_map(static fn(array $it): array => [
+            'equipmentId' => $it['equipmentId'],
+            'name' => $it['name'],
+            'qty' => (int)$it['qty'],
+        ], $calItemsMap[(string)$r['id']] ?? []);
+        return [
+            'bookingCode' => $r['booking_code'],
+            'eventName' => $r['event_name'] ?: $r['event_type'],
+            'customerName' => $r['customer_name'],
+            'venue' => $r['venue_address'],
+            'startDate' => $r['start_date'],
+            'endDate' => $r['end_date'] ?: $r['start_date'],
+            'status' => $r['status'],
+            'items' => $items,
+        ];
+    }, $calRows);
 
     $roStmt = $pdo->query(
         "SELECT ro.*, b.booking_code, b.event_name, b.event_type, b.start_date, b.end_date,
@@ -505,9 +583,50 @@ function ops_handle_internal_workspace(PDO $pdo): never {
          INNER JOIN customers c ON c.id = ro.customer_id
          LEFT JOIN quotations q ON q.id = ro.quotation_id
          ORDER BY ro.confirmed_at DESC
-         LIMIT 100"
+         LIMIT 150"
     );
     $rentalOrders = ops_format_rental_orders($pdo, $roStmt->fetchAll(), $isStaff);
+
+    $schedStmt = $pdo->query(
+        "SELECT es.*, ro.order_number, b.booking_code, b.event_name, s.full_name AS lead_staff_name
+         FROM event_schedules es
+         INNER JOIN rental_orders ro ON ro.id = es.rental_order_id
+         INNER JOIN bookings b ON b.id = ro.booking_id
+         LEFT JOIN staff s ON s.id = es.lead_staff_id
+         ORDER BY es.scheduled_at ASC
+         LIMIT 300"
+    );
+    $eventSchedules = array_map(static fn(array $es): array => [
+        'id' => $es['id'],
+        'orderNumber' => $es['order_number'],
+        'bookingCode' => $es['booking_code'],
+        'eventName' => $es['event_name'],
+        'scheduleType' => $es['schedule_type'],
+        'scheduledAt' => $es['scheduled_at'],
+        'venueAddress' => $es['venue_address'],
+        'leadStaffId' => $es['lead_staff_id'],
+        'leadStaffName' => $es['lead_staff_name'] ?? '',
+        'fleetVehicle' => $es['fleet_vehicle'] ?? '',
+        'status' => $es['status'],
+        'notes' => $es['notes'] ?? '',
+    ], $schedStmt->fetchAll());
+
+    $staffStmt = $pdo->query(
+        "SELECT s.id, s.user_id, s.full_name, s.job_function, s.phone, r.code AS role_code
+         FROM staff s
+         INNER JOIN users u ON u.id = s.user_id
+         INNER JOIN roles r ON r.id = u.role_id
+         WHERE s.deleted_at IS NULL AND s.is_active = 1 AND u.deleted_at IS NULL AND u.is_active = 1
+         ORDER BY s.full_name ASC"
+    );
+    $staffList = array_map(static fn(array $s): array => [
+        'id' => $s['id'],
+        'userId' => $s['user_id'],
+        'fullName' => $s['full_name'],
+        'jobFunction' => $s['job_function'],
+        'phone' => $s['phone'] ?? '',
+        'roleCode' => $s['role_code'],
+    ], $staffStmt->fetchAll());
 
     $mntStmt = $pdo->query(
         "SELECT m.*, e.slug AS equipment_slug, e.sku, e.name AS equipment_name, ro.order_number
@@ -538,30 +657,39 @@ function ops_handle_internal_workspace(PDO $pdo): never {
     $customers = [];
     $auditLogs = [];
     $users = [];
+    $cmsPortfolio = [];
 
     if (!$isStaff) {
         $qStmt = $pdo->query(
             "SELECT q.*, b.booking_code, b.event_name, b.event_type, b.start_date, b.end_date,
-                    c.full_name AS customer_name, c.organization_name
+                    c.full_name AS customer_name, c.organization_name, c.whatsapp_number
              FROM quotations q
              INNER JOIN bookings b ON b.id = q.booking_id
              INNER JOIN customers c ON c.id = q.customer_id
              ORDER BY q.created_at DESC
-             LIMIT 100"
+             LIMIT 150"
         );
-        $quotations = ops_format_quotations($qStmt->fetchAll());
+        $quotations = array_map(static function (array $row): array {
+            $base = ops_format_quotations([$row])[0];
+            $base['whatsapp'] = $row['whatsapp_number'] ?? '';
+            return $base;
+        }, $qStmt->fetchAll());
 
         $invStmt = $pdo->query(
             "SELECT i.*, ro.order_number, b.booking_code, b.event_name,
-                    c.full_name AS customer_name, c.organization_name
+                    c.full_name AS customer_name, c.organization_name, c.whatsapp_number
              FROM invoices i
              INNER JOIN rental_orders ro ON ro.id = i.rental_order_id
              INNER JOIN bookings b ON b.id = ro.booking_id
              INNER JOIN customers c ON c.id = i.customer_id
              ORDER BY i.issued_at DESC
-             LIMIT 100"
+             LIMIT 150"
         );
-        $invoices = ops_format_invoices($invStmt->fetchAll());
+        $invoices = array_map(static function (array $row): array {
+            $base = ops_format_invoices([$row])[0];
+            $base['whatsapp'] = $row['whatsapp_number'] ?? '';
+            return $base;
+        }, $invStmt->fetchAll());
 
         $payStmt = $pdo->query(
             "SELECT p.*, i.invoice_number, ro.order_number, b.booking_code, c.full_name AS customer_name
@@ -575,16 +703,27 @@ function ops_handle_internal_workspace(PDO $pdo): never {
         );
         $payments = ops_format_payments($payStmt->fetchAll());
 
-        $custStmt = $pdo->query(
+        $custWhere = 'c.deleted_at IS NULL';
+        $custParams = [];
+        if ($q !== '') {
+            $cqLike = '%' . $q . '%';
+            $custWhere .= ' AND (c.full_name LIKE :cq1 OR c.organization_name LIKE :cq2 OR c.whatsapp_number LIKE :cq3 OR c.email LIKE :cq4)';
+            $custParams[':cq1'] = $cqLike;
+            $custParams[':cq2'] = $cqLike;
+            $custParams[':cq3'] = $cqLike;
+            $custParams[':cq4'] = $cqLike;
+        }
+        $custStmt = $pdo->prepare(
             "SELECT c.id, c.full_name, c.organization_name, c.whatsapp_number, c.email, c.status,
                     COUNT(b.id) AS booking_count, MAX(b.start_date) AS latest_event_date
              FROM customers c
              LEFT JOIN bookings b ON b.customer_id = c.id AND b.deleted_at IS NULL
-             WHERE c.deleted_at IS NULL
+             WHERE {$custWhere}
              GROUP BY c.id
              ORDER BY c.created_at DESC
-             LIMIT 100"
+             LIMIT 150"
         );
+        $custStmt->execute($custParams);
         $customers = array_map(static fn(array $c): array => [
             'id' => $c['id'],
             'name' => $c['full_name'],
@@ -604,7 +743,7 @@ function ops_handle_internal_workspace(PDO $pdo): never {
              LEFT JOIN staff s ON s.user_id = u.id
              LEFT JOIN customers c ON c.user_id = u.id
              ORDER BY a.id DESC
-             LIMIT 60"
+             LIMIT 80"
         );
         $auditLogs = array_map(static fn(array $a): array => [
             'id' => (int)$a['id'],
@@ -616,6 +755,28 @@ function ops_handle_internal_workspace(PDO $pdo): never {
             'entityId' => $a['entity_id'],
             'detail' => trim(($a['entity_type'] ?? '') . ' ' . ($a['entity_id'] ?? '') . ($a['new_values_json'] ? ' ' . $a['new_values_json'] : '')),
         ], $auditStmt->fetchAll());
+
+        try {
+            $cmsStmt = $pdo->query(
+                "SELECT id, title, subtitle, category, image_url, display_order, is_active, created_at
+                 FROM cms_portfolio_items
+                 WHERE deleted_at IS NULL
+                 ORDER BY display_order ASC, created_at DESC
+                 LIMIT 100"
+            );
+            $cmsPortfolio = array_map(static fn(array $p): array => [
+                'id' => $p['id'],
+                'title' => $p['title'],
+                'subtitle' => $p['subtitle'],
+                'category' => $p['category'],
+                'image' => $p['image_url'],
+                'displayOrder' => (int)$p['display_order'],
+                'isActive' => (int)$p['is_active'] === 1,
+                'createdAt' => $p['created_at'],
+            ], $cmsStmt->fetchAll());
+        } catch (Throwable) {
+            $cmsPortfolio = [];
+        }
     }
 
     if ($isOwner) {
@@ -648,14 +809,28 @@ function ops_handle_internal_workspace(PDO $pdo): never {
         'role' => $user['role'],
         'equipment' => $equipment,
         'bookings' => $bookings,
+        'calendarBookings' => $calendarBookings,
         'quotations' => $quotations,
         'rentalOrders' => $rentalOrders,
+        'eventSchedules' => $eventSchedules,
+        'staffList' => $staffList,
         'invoices' => $invoices,
         'payments' => $payments,
         'maintenanceRecords' => $maintenance,
         'customers' => $customers,
+        'cmsPortfolio' => $cmsPortfolio,
         'auditLogs' => $auditLogs,
         'users' => $users,
+    ], [
+        'pagination' => [
+            'page' => $page,
+            'limit' => $limit,
+            'bookingsTotal' => $bookingsTotal,
+            'bookingsPages' => $bookingsPages,
+            'q' => $q,
+            'dateFrom' => $dateFrom,
+            'dateTo' => $dateTo,
+        ],
     ]);
 }
 
@@ -719,6 +894,10 @@ function ops_handle_create_quotation(PDO $pdo): never {
         $verStmt->execute([':bid' => $bk['id']]);
         $versionNo = (int)$verStmt->fetchColumn() + 1;
 
+        $supStmt = $pdo->prepare("UPDATE quotations SET status = 'Superseded' WHERE booking_id = :bid AND status IN ('Draft', 'Sent')");
+        $supStmt->execute([':bid' => $bk['id']]);
+        $supersededCount = $supStmt->rowCount();
+
         $qtNumber = next_doc_number($pdo, 'quotations', 'quotation_number', 'QT');
         $qtId = uuidv4();
         $pdo->prepare(
@@ -764,6 +943,7 @@ function ops_handle_create_quotation(PDO $pdo): never {
             'dpPercent' => $dpPercent,
             'validUntil' => $validUntil,
             'status' => 'Sent',
+            'supersededCount' => $supersededCount,
         ], [], 201);
     } catch (Throwable $err) {
         $pdo->rollBack();
@@ -1752,12 +1932,78 @@ function ops_handle_admin_equipment_patch(PDO $pdo, string $equipKey): never {
     $params = [':id' => $eq['id']];
     $changes = [];
 
+    if (isset($body['name']) && trim((string)$body['name']) !== '') {
+        $fields[] = 'name = :nm';
+        $params[':nm'] = mb_substr(trim((string)$body['name']), 0, 180);
+        $changes['name'] = $params[':nm'];
+    }
+    if (isset($body['brand'])) {
+        $fields[] = 'brand = :br';
+        $params[':br'] = mb_substr(trim((string)$body['brand']), 0, 120);
+        $changes['brand'] = $params[':br'];
+    }
+    if (isset($body['model'])) {
+        $fields[] = 'model = :md';
+        $params[':md'] = mb_substr(trim((string)$body['model']), 0, 120);
+        $changes['model'] = $params[':md'];
+    }
+    if (isset($body['description'])) {
+        $fields[] = 'description = :ds';
+        $params[':ds'] = mb_substr(trim((string)$body['description']), 0, 1500);
+        $changes['description'] = $params[':ds'];
+    }
+    if (isset($body['category']) && trim((string)$body['category']) !== '') {
+        $catStmt = $pdo->prepare('SELECT id FROM equipment_categories WHERE slug = :s LIMIT 1');
+        $catStmt->execute([':s' => trim((string)$body['category'])]);
+        $cid = (int)$catStmt->fetchColumn();
+        if ($cid > 0) {
+            $fields[] = 'category_id = :cid';
+            $params[':cid'] = $cid;
+            $changes['category'] = trim((string)$body['category']);
+        }
+    }
+    if (isset($body['price_unit']) && trim((string)$body['price_unit']) !== '') {
+        $fields[] = 'price_unit = :pu';
+        $params[':pu'] = mb_substr(trim((string)$body['price_unit']), 0, 64);
+        $changes['price_unit'] = $params[':pu'];
+    }
+    if (array_key_exists('show_price', $body)) {
+        $fields[] = 'show_price = :sp';
+        $params[':sp'] = !empty($body['show_price']) ? 1 : 0;
+        $changes['show_price'] = $params[':sp'] === 1;
+    }
+    if (isset($body['specs']) && is_array($body['specs'])) {
+        $cleanSpecs = [];
+        foreach (array_slice($body['specs'], 0, 20) as $sp) {
+            if (is_array($sp) && trim((string)($sp['label'] ?? '')) !== '' && trim((string)($sp['value'] ?? '')) !== '') {
+                $cleanSpecs[] = [
+                    'label' => mb_substr(trim((string)$sp['label']), 0, 80),
+                    'value' => mb_substr(trim((string)$sp['value']), 0, 160),
+                ];
+            }
+        }
+        $fields[] = 'specs_json = :specs';
+        $params[':specs'] = json_encode($cleanSpecs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $changes['specs'] = $cleanSpecs;
+    }
+    if (isset($body['inclusions']) && is_array($body['inclusions'])) {
+        $cleanInc = array_values(array_filter(array_map(static fn($x): string => mb_substr(trim((string)$x), 0, 140), array_slice($body['inclusions'], 0, 20))));
+        $fields[] = 'inclusions_json = :inc';
+        $params[':inc'] = json_encode($cleanInc, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $changes['inclusions'] = $cleanInc;
+    }
+    if (isset($body['ideal_for']) && is_array($body['ideal_for'])) {
+        $cleanIdeal = array_values(array_filter(array_map(static fn($x): string => mb_substr(trim((string)$x), 0, 120), array_slice($body['ideal_for'], 0, 15))));
+        $fields[] = 'ideal_for_json = :idf';
+        $params[':idf'] = json_encode($cleanIdeal, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $changes['ideal_for'] = $cleanIdeal;
+    }
     if (isset($body['publish_status']) && in_array($body['publish_status'], ['Published', 'Draft'], true)) {
         $fields[] = 'publish_status = :ps';
         $params[':ps'] = $body['publish_status'];
         $changes['publish_status'] = $body['publish_status'];
     }
-    if (isset($body['unit_price']) && is_numeric($body['unit_price']) && (float)$body['unit_price'] > 0) {
+    if (isset($body['unit_price']) && is_numeric($body['unit_price']) && (float)$body['unit_price'] >= 0) {
         $fields[] = 'unit_price = :up';
         $params[':up'] = (float)$body['unit_price'];
         $changes['unit_price'] = (float)$body['unit_price'];
@@ -1876,4 +2122,839 @@ function ops_handle_owner_audit_logs(PDO $pdo): never {
         'detail' => trim(($a['entity_type'] ?? '') . ' ' . ($a['entity_id'] ?? '') . ($a['new_values_json'] ? ' ' . $a['new_values_json'] : '')),
     ], $stmt->fetchAll());
     json_ok($rows, ['total' => count($rows)]);
+}
+
+
+function ops_save_uploaded_image(array $fileInfo, string $targetSubdir, string $prefix): string {
+    if (($fileInfo['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        json_err('UPLOAD_ERROR', 'Gagal mengunggah berkas gambar. Pastikan ukuran <= 5 MB.', 422);
+    }
+    $size = (int)($fileInfo['size'] ?? 0);
+    if ($size <= 0 || $size > 5 * 1024 * 1024) {
+        json_err('INVALID_FILE_SIZE', 'Ukuran file gambar harus antara 1 byte sampai 5 MB.', 422);
+    }
+    $tmpPath = (string)($fileInfo['tmp_name'] ?? '');
+    if ($tmpPath === '' || !is_file($tmpPath)) {
+        json_err('UPLOAD_ERROR', 'Berkas sementara upload tidak ditemukan.', 422);
+    }
+
+    $finfo = finfo_open(FILEINFO_MIME_TYPE);
+    $mime = $finfo ? (string)finfo_file($finfo, $tmpPath) : '';
+    if ($finfo) {
+        finfo_close($finfo);
+    }
+    $allowed = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+    ];
+    if (!isset($allowed[$mime])) {
+        json_err('INVALID_IMAGE_FILE', 'Format gambar harus JPG, PNG, atau WebP yang valid.', 422, ['detected_mime' => $mime]);
+    }
+
+    $cleanSubdir = trim(str_replace(['..', '\\'], ['', '/'], $targetSubdir), '/');
+    $absDir = dirname(__DIR__) . '/' . $cleanSubdir;
+    if (!is_dir($absDir)) {
+        mkdir($absDir, 0755, true);
+    }
+    $safePrefix = preg_replace('/[^a-zA-Z0-9_-]/', '', $prefix) ?: 'img';
+    $fileName = substr($safePrefix, 0, 40) . '_' . bin2hex(random_bytes(5)) . '.' . $allowed[$mime];
+    $destPath = $absDir . DIRECTORY_SEPARATOR . $fileName;
+    $moved = is_uploaded_file($tmpPath) ? move_uploaded_file($tmpPath, $destPath) : rename($tmpPath, $destPath);
+    if (!$moved) {
+        json_err('STORAGE_WRITE_FAILED', 'Gagal menyimpan file gambar ke server.', 500);
+    }
+    return $cleanSubdir . '/' . $fileName;
+}
+
+function ops_handle_admin_cancel_booking(PDO $pdo, string $bookingCode): never {
+    $actor = require_auth_roles(['admin', 'owner']);
+    verify_csrf_header();
+    $body = read_json_body(8192);
+
+    $action = strtolower(trim((string)($body['action'] ?? 'cancel')));
+    $targetStatus = $action === 'reject' ? 'Rejected' : 'Cancelled';
+    $reason = mb_substr(trim((string)($body['reason'] ?? '')), 0, 500);
+    if (mb_strlen($reason) < 5) {
+        json_err('REASON_REQUIRED', 'Alasan penolakan atau pembatalan wajib diisi minimal 5 karakter.', 422);
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare('SELECT id, booking_code, status FROM bookings WHERE booking_code = :c AND deleted_at IS NULL FOR UPDATE');
+        $stmt->execute([':c' => $bookingCode]);
+        $bk = $stmt->fetch();
+        if (!$bk) {
+            $pdo->rollBack();
+            json_err('BOOKING_NOT_FOUND', "Permintaan sewa {$bookingCode} tidak ditemukan.", 404);
+        }
+        if (in_array($bk['status'], ['Completed', 'Cancelled', 'Rejected'], true)) {
+            $pdo->rollBack();
+            json_err('INVALID_STATE', "Booking berstatus {$bk['status']} tidak dapat diubah lagi.", 409);
+        }
+
+        $pdo->prepare('UPDATE bookings SET status = :st, rejection_or_cancel_reason = :r WHERE id = :id')
+            ->execute([':st' => $targetStatus, ':r' => $reason, ':id' => $bk['id']]);
+
+        $roStmt = $pdo->prepare('SELECT id, order_number FROM rental_orders WHERE booking_id = :bid FOR UPDATE');
+        $roStmt->execute([':bid' => $bk['id']]);
+        $ros = $roStmt->fetchAll();
+
+        $releasedLocks = 0;
+        foreach ($ros as $ro) {
+            $lockStmt = $pdo->prepare(
+                "UPDATE equipment_availability
+                 SET allocation_status = 'Released'
+                 WHERE rental_order_id = :roid AND allocation_status IN ('Locked', 'Dispatched')"
+            );
+            $lockStmt->execute([':roid' => $ro['id']]);
+            $releasedLocks += $lockStmt->rowCount();
+
+            $pdo->prepare("UPDATE rental_orders SET status = 'Cancelled' WHERE id = :id AND status NOT IN ('Completed', 'Cancelled')")
+                ->execute([':id' => $ro['id']]);
+            $pdo->prepare("UPDATE invoices SET payment_status = 'Cancelled' WHERE rental_order_id = :roid AND payment_status IN ('Unpaid', 'Overdue')")
+                ->execute([':roid' => $ro['id']]);
+        }
+
+        write_audit_log(
+            $pdo,
+            $actor,
+            $targetStatus === 'Rejected' ? 'BOOKING_REJECTED' : 'BOOKING_CANCELLED',
+            'bookings',
+            $bookingCode,
+            ['status' => $bk['status']],
+            ['status' => $targetStatus, 'reason' => $reason, 'released_locks' => $releasedLocks]
+        );
+
+        $pdo->commit();
+        json_ok([
+            'bookingCode' => $bookingCode,
+            'status' => $targetStatus,
+            'reason' => $reason,
+            'releasedLocks' => $releasedLocks,
+        ]);
+    } catch (Throwable $err) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $err;
+    }
+}
+
+function ops_handle_resolve_maintenance(PDO $pdo, string $recordId): never {
+    $actor = require_auth_roles(['admin', 'staff', 'owner']);
+    verify_csrf_header();
+    $body = read_json_body(4096);
+    $resNote = mb_substr(trim((string)($body['resolutionNotes'] ?? '')), 0, 300);
+
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT m.*, e.sku, e.slug, e.maintenance_units, e.damaged_units
+             FROM maintenance_records m
+             INNER JOIN equipment e ON e.id = m.equipment_id
+             WHERE m.id = :id
+             FOR UPDATE'
+        );
+        $stmt->execute([':id' => $recordId]);
+        $mnt = $stmt->fetch();
+        if (!$mnt) {
+            $pdo->rollBack();
+            json_err('MAINTENANCE_NOT_FOUND', 'Catatan perawatan tidak ditemukan.', 404);
+        }
+        if ($mnt['maintenance_status'] === 'Resolved') {
+            $pdo->rollBack();
+            json_err('ALREADY_RESOLVED', 'Catatan perawatan ini sudah diselesaikan sebelumnya.', 409);
+        }
+
+        $newDesc = (string)$mnt['issue_description'];
+        if ($resNote !== '') {
+            $newDesc = mb_substr($newDesc . ' | Selesai: ' . $resNote, 0, 1000);
+        }
+        $pdo->prepare("UPDATE maintenance_records SET maintenance_status = 'Resolved', resolved_at = NOW(), issue_description = :desc WHERE id = :id")
+            ->execute([':desc' => $newDesc, ':id' => $recordId]);
+
+        $restoreQty = max(1, (int)$mnt['affected_qty']);
+        $isDamaged = stripos((string)$mnt['issue_description'], 'rusak') !== false && (int)$mnt['damaged_units'] > 0;
+        if ($isDamaged) {
+            $pdo->prepare('UPDATE equipment SET damaged_units = GREATEST(0, damaged_units - :q) WHERE id = :eid')
+                ->execute([':q' => $restoreQty, ':eid' => $mnt['equipment_id']]);
+        } else {
+            $pdo->prepare('UPDATE equipment SET maintenance_units = GREATEST(0, maintenance_units - :q) WHERE id = :eid')
+                ->execute([':q' => $restoreQty, ':eid' => $mnt['equipment_id']]);
+        }
+
+        write_audit_log($pdo, $actor, 'MAINTENANCE_RESOLVED', 'maintenance_records', $recordId, [
+            'status' => $mnt['maintenance_status'],
+        ], [
+            'status' => 'Resolved',
+            'sku' => $mnt['sku'],
+            'restored_bucket' => $isDamaged ? 'damaged_units' : 'maintenance_units',
+            'restored_qty' => $restoreQty,
+        ]);
+
+        $pdo->commit();
+        json_ok([
+            'id' => $recordId,
+            'maintenanceStatus' => 'Resolved',
+            'resolvedAt' => date('Y-m-d H:i:s'),
+        ]);
+    } catch (Throwable $err) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $err;
+    }
+}
+
+function ops_handle_admin_equipment_photo(PDO $pdo, string $equipKey): never {
+    $actor = require_auth_roles(['admin', 'owner']);
+    verify_csrf_header();
+
+    if (empty($_FILES['photo']) || !is_array($_FILES['photo'])) {
+        json_err('MISSING_PHOTO', 'File foto produk (field: photo) wajib diunggah.', 422);
+    }
+
+    $stmt = $pdo->prepare('SELECT id, slug, sku, image_urls_json FROM equipment WHERE (id = :k1 OR slug = :k2 OR sku = :k3) AND deleted_at IS NULL LIMIT 1');
+    $stmt->execute([':k1' => $equipKey, ':k2' => $equipKey, ':k3' => $equipKey]);
+    $eq = $stmt->fetch();
+    if (!$eq) {
+        json_err('EQUIPMENT_NOT_FOUND', 'Unit peralatan tidak ditemukan.', 404);
+    }
+
+    $relPath = ops_save_uploaded_image($_FILES['photo'], 'assets/images/equipment', 'eq_' . (string)$eq['slug']);
+    $existing = decode_json_col($eq['image_urls_json'], []);
+    $updated = array_values(array_unique(array_merge([$relPath], $existing)));
+    $updated = array_slice($updated, 0, 6);
+
+    $pdo->prepare('UPDATE equipment SET image_urls_json = :imgs WHERE id = :id')
+        ->execute([':imgs' => json_encode($updated, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ':id' => $eq['id']]);
+
+    write_audit_log($pdo, $actor, 'EQUIPMENT_PHOTO_UPLOADED', 'equipment', (string)$eq['sku'], null, ['imageUrl' => $relPath]);
+    json_ok([
+        'id' => $eq['slug'],
+        'sku' => $eq['sku'],
+        'imageUrl' => $relPath,
+        'images' => $updated,
+    ], [], 201);
+}
+
+function ops_handle_admin_equipment_delete(PDO $pdo, string $equipKey): never {
+    $actor = require_auth_roles(['admin', 'owner']);
+    verify_csrf_header();
+
+    $stmt = $pdo->prepare('SELECT id, slug, sku, publish_status FROM equipment WHERE (id = :k1 OR slug = :k2 OR sku = :k3) AND deleted_at IS NULL LIMIT 1');
+    $stmt->execute([':k1' => $equipKey, ':k2' => $equipKey, ':k3' => $equipKey]);
+    $eq = $stmt->fetch();
+    if (!$eq) {
+        json_err('EQUIPMENT_NOT_FOUND', 'Unit peralatan tidak ditemukan.', 404);
+    }
+
+    $lockStmt = $pdo->prepare("SELECT COUNT(*) FROM equipment_availability WHERE equipment_id = :eid AND allocation_status IN ('Locked', 'Dispatched')");
+    $lockStmt->execute([':eid' => $eq['id']]);
+    if ((int)$lockStmt->fetchColumn() > 0) {
+        json_err('EQUIPMENT_IN_ACTIVE_ORDER', 'Unit masih terkunci pada pesanan aktif atau sedang dikirim. Selesaikan pesanan dulu sebelum mengarsipkan.', 409);
+    }
+
+    $pdo->prepare("UPDATE equipment SET publish_status = 'Archived', deleted_at = NOW() WHERE id = :id")
+        ->execute([':id' => $eq['id']]);
+    write_audit_log($pdo, $actor, 'EQUIPMENT_ARCHIVED', 'equipment', (string)$eq['sku'], ['publish_status' => $eq['publish_status']], ['publish_status' => 'Archived']);
+
+    json_ok([
+        'id' => $eq['slug'],
+        'sku' => $eq['sku'],
+        'archived' => true,
+    ]);
+}
+
+function ops_handle_admin_create_booking(PDO $pdo): never {
+    $actor = require_auth_roles(['admin', 'owner']);
+    verify_csrf_header();
+    $body = read_json_body(65536);
+
+    $customerName = mb_substr(trim((string)($body['customerName'] ?? '')), 0, 120);
+    $wa = mb_substr(trim((string)($body['whatsapp'] ?? '')), 0, 32);
+    $waDigits = preg_replace('/\D+/', '', $wa) ?: '';
+    $email = strtolower(mb_substr(trim((string)($body['email'] ?? '')), 0, 160));
+    $org = mb_substr(trim((string)($body['organization'] ?? 'Individu')), 0, 120);
+    $eventName = mb_substr(trim((string)($body['eventName'] ?? '')), 0, 160);
+    $eventType = mb_substr(trim((string)($body['eventType'] ?? 'Acara Umum')), 0, 80);
+    $venue = mb_substr(trim((string)($body['venue'] ?? '')), 0, 255);
+    $venueType = in_array((string)($body['venueType'] ?? ''), ['Outdoor', 'Indoor'], true) ? (string)$body['venueType'] : 'Outdoor';
+    $startDate = trim((string)($body['eventStart'] ?? ''));
+    $endDate = trim((string)($body['eventEnd'] ?? $startDate));
+    $guests = min(100000, max(0, (int)($body['guests'] ?? 0)));
+    $notes = mb_substr(trim((string)($body['notes'] ?? '')), 0, 1000);
+    $source = in_array((string)($body['source'] ?? ''), ['WhatsApp', 'Telepon', 'Walk-in'], true) ? (string)$body['source'] : 'WhatsApp';
+    $items = is_array($body['items'] ?? null) ? array_slice($body['items'], 0, 30) : [];
+
+    if ($customerName === '' || strlen($waDigits) < 9 || strlen($waDigits) > 15 || $eventName === '' || $venue === '') {
+        json_err('VALIDATION_ERROR', 'Lengkapi nama klien, WhatsApp (9-15 digit), nama acara, dan lokasi venue.', 422);
+    }
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate) || $endDate < $startDate) {
+        json_err('INVALID_DATE_RANGE', 'Tanggal mulai dan selesai acara harus valid (YYYY-MM-DD).', 422);
+    }
+    if ($items === []) {
+        json_err('EMPTY_ITEMS', 'Tambahkan minimal satu item peralatan untuk booking manual.', 422);
+    }
+
+    $days = max(1, (int)((strtotime($endDate) - strtotime($startDate)) / 86400) + 1);
+
+    $pdo->beginTransaction();
+    try {
+        $custId = null;
+        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $cs = $pdo->prepare('SELECT id FROM customers WHERE LOWER(email) = :e AND deleted_at IS NULL LIMIT 1');
+            $cs->execute([':e' => $email]);
+            $found = $cs->fetchColumn();
+            if ($found !== false) {
+                $custId = (string)$found;
+            }
+        }
+        if ($custId === null) {
+            $cs = $pdo->prepare('SELECT id FROM customers WHERE whatsapp_number = :w AND deleted_at IS NULL LIMIT 1');
+            $cs->execute([':w' => $wa]);
+            $found = $cs->fetchColumn();
+            if ($found !== false) {
+                $custId = (string)$found;
+            }
+        }
+        if ($custId === null) {
+            $custId = uuidv4();
+            $pdo->prepare('INSERT INTO customers (id, user_id, full_name, organization_name, whatsapp_number, email, status) VALUES (:id, NULL, :fn, :org, :wa, :em, :st)')
+                ->execute([
+                    ':id' => $custId,
+                    ':fn' => $customerName,
+                    ':org' => $org ?: 'Individu',
+                    ':wa' => $wa,
+                    ':em' => $email !== '' ? $email : null,
+                    ':st' => 'Active',
+                ]);
+        }
+
+        $code = next_doc_number($pdo, 'bookings', 'booking_code', 'BK');
+        $bkId = uuidv4();
+        $fullNotes = $notes !== '' ? "[Sumber: {$source}] {$notes}" : "[Sumber: {$source}]";
+        $pdo->prepare(
+            'INSERT INTO bookings (id, booking_code, customer_id, event_type, event_name, start_date, end_date, event_time, venue_address, venue_type, estimated_guests, available_power_watt, notes, status, source)
+             VALUES (:id, :code, :cid, :et, :en, :sd, :ed, :tm, :va, :vt, :g, 0, :nt, :st, :src)'
+        )->execute([
+            ':id' => $bkId,
+            ':code' => $code,
+            ':cid' => $custId,
+            ':et' => $eventType,
+            ':en' => $eventName,
+            ':sd' => $startDate,
+            ':ed' => $endDate,
+            ':tm' => '-',
+            ':va' => $venue,
+            ':vt' => $venueType,
+            ':g' => $guests,
+            ':nt' => mb_substr($fullNotes, 0, 1000),
+            ':st' => 'Reviewing',
+            ':src' => $source,
+        ]);
+
+        $eqLookup = $pdo->prepare('SELECT id FROM equipment WHERE (id = :k1 OR slug = :k2 OR sku = :k3) AND deleted_at IS NULL LIMIT 1');
+        $itemIns = $pdo->prepare('INSERT INTO booking_items (id, booking_id, equipment_id, custom_item_name, requested_qty, duration_units) VALUES (:id, :bid, :eid, :cname, :qty, :dur)');
+        $inserted = 0;
+        foreach ($items as $it) {
+            if (!is_array($it)) continue;
+            $eqKey = trim((string)($it['equipmentId'] ?? $it['equipment_id'] ?? $it['sku'] ?? ''));
+            if ($eqKey === '') continue;
+            $eqLookup->execute([':k1' => $eqKey, ':k2' => $eqKey, ':k3' => $eqKey]);
+            $eqId = $eqLookup->fetchColumn();
+            if ($eqId === false) {
+                $pdo->rollBack();
+                json_err('EQUIPMENT_NOT_FOUND', "Peralatan {$eqKey} tidak ditemukan di katalog aktif.", 404);
+            }
+            $qty = min(50, max(1, (int)($it['qty'] ?? 1)));
+            $itemIns->execute([
+                ':id' => uuidv4(),
+                ':bid' => $bkId,
+                ':eid' => (string)$eqId,
+                ':cname' => null,
+                ':qty' => $qty,
+                ':dur' => max(1, min(30, (int)($it['duration'] ?? $days))),
+            ]);
+            $inserted++;
+        }
+        if ($inserted === 0) {
+            $pdo->rollBack();
+            json_err('EMPTY_ITEMS', 'Tidak ada item peralatan valid yang bisa disimpan.', 422);
+        }
+
+        write_audit_log($pdo, $actor, 'MANUAL_BOOKING_CREATED', 'bookings', $code, null, [
+            'source' => $source,
+            'customer' => $customerName,
+            'items' => $inserted,
+        ]);
+        $pdo->commit();
+        json_ok([
+            'bookingCode' => $code,
+            'status' => 'Reviewing',
+            'source' => $source,
+            'itemCount' => $inserted,
+        ], [], 201);
+    } catch (Throwable $err) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $err;
+    }
+}
+
+function ops_handle_admin_update_booking(PDO $pdo, string $bookingCode): never {
+    $actor = require_auth_roles(['admin', 'owner']);
+    verify_csrf_header();
+    $body = read_json_body(32768);
+
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare('SELECT * FROM bookings WHERE booking_code = :c AND deleted_at IS NULL FOR UPDATE');
+        $stmt->execute([':c' => $bookingCode]);
+        $bk = $stmt->fetch();
+        if (!$bk) {
+            $pdo->rollBack();
+            json_err('BOOKING_NOT_FOUND', "Booking {$bookingCode} tidak ditemukan.", 404);
+        }
+        if (in_array($bk['status'], ['Confirmed', 'In Progress', 'Completed', 'Cancelled', 'Rejected'], true)) {
+            $pdo->rollBack();
+            json_err('BOOKING_LOCKED', "Booking berstatus {$bk['status']} sudah terkunci dan tidak dapat diubah langsung.", 409);
+        }
+
+        $startDate = trim((string)($body['eventStart'] ?? $bk['start_date']));
+        $endDate = trim((string)($body['eventEnd'] ?? $bk['end_date']));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate) || $endDate < $startDate) {
+            $pdo->rollBack();
+            json_err('INVALID_DATE_RANGE', 'Rentang tanggal acara tidak valid.', 422);
+        }
+        $days = max(1, (int)((strtotime($endDate) - strtotime($startDate)) / 86400) + 1);
+
+        $eventName = isset($body['eventName']) ? mb_substr(trim((string)$body['eventName']), 0, 160) : (string)$bk['event_name'];
+        $eventType = isset($body['eventType']) ? mb_substr(trim((string)$body['eventType']), 0, 80) : (string)$bk['event_type'];
+        $venue = isset($body['venue']) ? mb_substr(trim((string)$body['venue']), 0, 255) : (string)$bk['venue_address'];
+        $guests = isset($body['guests']) ? min(100000, max(0, (int)$body['guests'])) : (int)$bk['estimated_guests'];
+        $notes = isset($body['notes']) ? mb_substr(trim((string)$body['notes']), 0, 1000) : (string)($bk['notes'] ?? '');
+
+        $pdo->prepare(
+            'UPDATE bookings SET event_name = :en, event_type = :et, start_date = :sd, end_date = :ed, venue_address = :va, estimated_guests = :g, notes = :nt WHERE id = :id'
+        )->execute([
+            ':en' => $eventName ?: (string)$bk['event_name'],
+            ':et' => $eventType ?: (string)$bk['event_type'],
+            ':sd' => $startDate,
+            ':ed' => $endDate,
+            ':va' => $venue ?: (string)$bk['venue_address'],
+            ':g' => $guests,
+            ':nt' => $notes,
+            ':id' => $bk['id'],
+        ]);
+
+        if (isset($body['items']) && is_array($body['items']) && count($body['items']) > 0) {
+            $eqLookup = $pdo->prepare('SELECT id FROM equipment WHERE (id = :k1 OR slug = :k2 OR sku = :k3) AND deleted_at IS NULL LIMIT 1');
+            $resolvedItems = [];
+            foreach (array_slice($body['items'], 0, 30) as $it) {
+                if (!is_array($it)) continue;
+                $eqKey = trim((string)($it['equipmentId'] ?? $it['equipment_id'] ?? $it['sku'] ?? ''));
+                if ($eqKey === '') continue;
+                $eqLookup->execute([':k1' => $eqKey, ':k2' => $eqKey, ':k3' => $eqKey]);
+                $eqId = $eqLookup->fetchColumn();
+                if ($eqId !== false) {
+                    $resolvedItems[] = [
+                        'eid' => (string)$eqId,
+                        'qty' => min(50, max(1, (int)($it['qty'] ?? 1))),
+                        'dur' => max(1, min(30, (int)($it['duration'] ?? $days))),
+                    ];
+                }
+            }
+            if ($resolvedItems !== []) {
+                $pdo->prepare('DELETE FROM booking_items WHERE booking_id = :bid')->execute([':bid' => $bk['id']]);
+                $ins = $pdo->prepare('INSERT INTO booking_items (id, booking_id, equipment_id, custom_item_name, requested_qty, duration_units) VALUES (:id, :bid, :eid, NULL, :qty, :dur)');
+                foreach ($resolvedItems as $ri) {
+                    $ins->execute([
+                        ':id' => uuidv4(),
+                        ':bid' => $bk['id'],
+                        ':eid' => $ri['eid'],
+                        ':qty' => $ri['qty'],
+                        ':dur' => $ri['dur'],
+                    ]);
+                }
+            }
+        }
+
+        write_audit_log($pdo, $actor, 'BOOKING_UPDATED', 'bookings', $bookingCode, [
+            'start_date' => $bk['start_date'],
+            'end_date' => $bk['end_date'],
+        ], [
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'venue' => $venue,
+        ]);
+
+        $pdo->commit();
+        json_ok([
+            'bookingCode' => $bookingCode,
+            'eventStart' => $startDate,
+            'eventEnd' => $endDate,
+            'venue' => $venue,
+        ]);
+    } catch (Throwable $err) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $err;
+    }
+}
+
+function ops_handle_reject_payment(PDO $pdo, string $paymentCode): never {
+    $actor = require_auth_roles(['admin', 'owner']);
+    verify_csrf_header();
+    $body = read_json_body(4096);
+    $reason = mb_substr(trim((string)($body['reason'] ?? '')), 0, 500);
+    if (mb_strlen($reason) < 5) {
+        json_err('REASON_REQUIRED', 'Alasan penolakan bukti pembayaran wajib diisi minimal 5 karakter.', 422);
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare('SELECT id, payment_code, verification_status FROM payments WHERE payment_code = :c FOR UPDATE');
+        $stmt->execute([':c' => $paymentCode]);
+        $pay = $stmt->fetch();
+        if (!$pay) {
+            $pdo->rollBack();
+            json_err('PAYMENT_NOT_FOUND', "Pembayaran {$paymentCode} tidak ditemukan.", 404);
+        }
+        if ($pay['verification_status'] !== 'Pending') {
+            $pdo->rollBack();
+            json_err('INVALID_STATE', "Hanya bukti pembayaran berstatus Pending yang dapat ditolak (saat ini: {$pay['verification_status']}).", 409);
+        }
+
+        $pdo->prepare("UPDATE payments SET verification_status = 'Rejected', verified_by = :vb, verified_at = NOW(), notes = :nt WHERE id = :id")
+            ->execute([':vb' => $actor['id'], ':nt' => $reason, ':id' => $pay['id']]);
+        write_audit_log($pdo, $actor, 'PAYMENT_REJECTED', 'payments', $paymentCode, ['status' => 'Pending'], ['status' => 'Rejected', 'reason' => $reason]);
+        $pdo->commit();
+        json_ok([
+            'paymentCode' => $paymentCode,
+            'verificationStatus' => 'Rejected',
+            'reason' => $reason,
+        ]);
+    } catch (Throwable $err) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $err;
+    }
+}
+
+function ops_handle_owner_create_user(PDO $pdo): never {
+    $actor = require_auth_roles(['owner']);
+    verify_csrf_header();
+    $body = read_json_body(8192);
+
+    $fullName = mb_substr(trim((string)($body['fullName'] ?? '')), 0, 140);
+    $email = strtolower(trim((string)($body['email'] ?? '')));
+    $phone = mb_substr(trim((string)($body['phone'] ?? '')), 0, 32);
+    $roleCode = strtolower(trim((string)($body['role'] ?? 'staff')));
+    $password = (string)($body['password'] ?? '');
+    $jobFunction = mb_substr(trim((string)($body['jobFunction'] ?? '')), 0, 80);
+
+    if ($fullName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || !in_array($roleCode, ['admin', 'staff', 'owner'], true) || strlen($password) < 8) {
+        json_err('VALIDATION_ERROR', 'Lengkapi nama, email valid, peran (admin/staff/owner), dan password minimal 8 karakter.', 422);
+    }
+
+    $dup = $pdo->prepare('SELECT 1 FROM users WHERE LOWER(email) = :e LIMIT 1');
+    $dup->execute([':e' => $email]);
+    if ($dup->fetchColumn() !== false) {
+        json_err('EMAIL_ALREADY_EXISTS', 'Alamat email sudah terdaftar pada sistem.', 409);
+    }
+
+    $roleStmt = $pdo->prepare('SELECT id, name FROM roles WHERE code = :c LIMIT 1');
+    $roleStmt->execute([':c' => $roleCode]);
+    $roleRow = $roleStmt->fetch();
+    if (!$roleRow) {
+        json_err('ROLE_NOT_FOUND', 'Konfigurasi peran tidak ditemukan.', 500);
+    }
+
+    $uid = uuidv4();
+    $sid = uuidv4();
+    $hash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 11]);
+    $defaultJob = $roleCode === 'owner' ? 'Owner / Direktur' : ($roleCode === 'admin' ? 'Admin Operasional' : 'Teknisi & Gudang');
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('INSERT INTO users (id, email, phone, password_hash, role_id, is_active) VALUES (:id, :em, :ph, :pw, :rid, 1)')
+            ->execute([':id' => $uid, ':em' => $email, ':ph' => $phone ?: null, ':pw' => $hash, ':rid' => (int)$roleRow['id']]);
+        $pdo->prepare('INSERT INTO staff (id, user_id, full_name, job_function, phone, is_active) VALUES (:id, :uid, :fn, :jf, :ph, 1)')
+            ->execute([':id' => $sid, ':uid' => $uid, ':fn' => $fullName, ':jf' => $jobFunction ?: $defaultJob, ':ph' => $phone ?: null]);
+
+        write_audit_log($pdo, $actor, 'OWNER_CREATE_USER', 'users', $email, null, ['role' => $roleCode, 'name' => $fullName]);
+        $pdo->commit();
+        json_ok([
+            'id' => $uid,
+            'staffId' => $sid,
+            'email' => $email,
+            'name' => $fullName,
+            'role' => $roleCode,
+            'roleName' => $roleRow['name'],
+            'unit' => $jobFunction ?: $defaultJob,
+            'active' => true,
+        ], [], 201);
+    } catch (Throwable $err) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $err;
+    }
+}
+
+function ops_handle_owner_reset_password(PDO $pdo, string $targetUserId): never {
+    $actor = require_auth_roles(['owner']);
+    verify_csrf_header();
+    $body = read_json_body(4096);
+    $newPassword = (string)($body['newPassword'] ?? '');
+    if (strlen($newPassword) < 8) {
+        json_err('VALIDATION_ERROR', 'Password baru wajib minimal 8 karakter.', 422);
+    }
+
+    $stmt = $pdo->prepare('SELECT id, email FROM users WHERE id = :id AND deleted_at IS NULL LIMIT 1');
+    $stmt->execute([':id' => $targetUserId]);
+    $target = $stmt->fetch();
+    if (!$target) {
+        json_err('USER_NOT_FOUND', 'Akun pengguna tidak ditemukan.', 404);
+    }
+
+    $hash = password_hash($newPassword, PASSWORD_BCRYPT, ['cost' => 11]);
+    $pdo->prepare('UPDATE users SET password_hash = :h WHERE id = :id')->execute([':h' => $hash, ':id' => $targetUserId]);
+    write_audit_log($pdo, $actor, 'OWNER_RESET_PASSWORD', 'users', (string)$target['email'], null, ['reset_by' => $actor['email']]);
+
+    json_ok(['id' => $targetUserId, 'email' => $target['email'], 'reset' => true]);
+}
+
+function ops_handle_change_password(PDO $pdo): never {
+    $actor = require_auth_roles(['customer', 'admin', 'staff', 'owner']);
+    verify_csrf_header();
+    $body = read_json_body(4096);
+    $currentPassword = (string)($body['currentPassword'] ?? '');
+    $newPassword = (string)($body['newPassword'] ?? '');
+
+    if ($currentPassword === '' || strlen($newPassword) < 8) {
+        json_err('VALIDATION_ERROR', 'Masukkan kata sandi saat ini dan kata sandi baru minimal 8 karakter.', 422);
+    }
+    if ($currentPassword === $newPassword) {
+        json_err('SAME_PASSWORD', 'Kata sandi baru tidak boleh sama dengan kata sandi saat ini.', 422);
+    }
+
+    $stmt = $pdo->prepare('SELECT id, password_hash FROM users WHERE id = :id AND deleted_at IS NULL LIMIT 1');
+    $stmt->execute([':id' => $actor['id']]);
+    $row = $stmt->fetch();
+    if (!$row || !password_verify($currentPassword, (string)$row['password_hash'])) {
+        json_err('INVALID_CURRENT_PASSWORD', 'Kata sandi saat ini tidak sesuai.', 401);
+    }
+
+    $hash = password_hash($newPassword, PASSWORD_BCRYPT, ['cost' => 11]);
+    $pdo->prepare('UPDATE users SET password_hash = :h WHERE id = :id')->execute([':h' => $hash, ':id' => $actor['id']]);
+    write_audit_log($pdo, $actor, 'USER_CHANGE_PASSWORD', 'users', $actor['id'], null, ['role' => $actor['role']]);
+
+    json_ok(['updated' => true]);
+}
+
+function ops_handle_save_order_schedule(PDO $pdo, string $orderNumber): never {
+    $actor = require_auth_roles(['admin', 'owner']);
+    verify_csrf_header();
+    $body = read_json_body(16384);
+
+    $leadStaffId = trim((string)($body['leadStaffId'] ?? '')) ?: null;
+    $fleetVehicle = mb_substr(trim((string)($body['fleetVehicle'] ?? '')), 0, 120) ?: null;
+    $loadingAt = trim((string)($body['loadingAt'] ?? ''));
+    $checksoundAt = trim((string)($body['checksoundAt'] ?? ''));
+    $teardownAt = trim((string)($body['teardownAt'] ?? ''));
+    $notes = mb_substr(trim((string)($body['notes'] ?? '')), 0, 500);
+
+    $pdo->beginTransaction();
+    try {
+        $roStmt = $pdo->prepare(
+            'SELECT ro.id, ro.order_number, ro.booking_id, b.venue_address
+             FROM rental_orders ro
+             INNER JOIN bookings b ON b.id = ro.booking_id
+             WHERE ro.order_number = :num
+             LIMIT 1'
+        );
+        $roStmt->execute([':num' => $orderNumber]);
+        $ro = $roStmt->fetch();
+        if (!$ro) {
+            $pdo->rollBack();
+            json_err('ORDER_NOT_FOUND', "Rental Order {$orderNumber} tidak ditemukan.", 404);
+        }
+
+        if ($leadStaffId !== null) {
+            $stCheck = $pdo->prepare('SELECT id FROM staff WHERE id = :id AND deleted_at IS NULL LIMIT 1');
+            $stCheck->execute([':id' => $leadStaffId]);
+            if ($stCheck->fetchColumn() === false) {
+                $pdo->rollBack();
+                json_err('STAFF_NOT_FOUND', 'PIC kru yang dipilih tidak ditemukan.', 404);
+            }
+        }
+
+        $pdo->prepare('UPDATE bookings SET assigned_staff_id = :sid WHERE id = :bid')
+            ->execute([':sid' => $leadStaffId, ':bid' => $ro['booking_id']]);
+
+        $pdo->prepare('DELETE FROM event_schedules WHERE rental_order_id = :roid')
+            ->execute([':roid' => $ro['id']]);
+
+        $entries = [
+            ['type' => 'Loading', 'at' => $loadingAt],
+            ['type' => 'Check Sound', 'at' => $checksoundAt],
+            ['type' => 'Bongkaran', 'at' => $teardownAt],
+        ];
+        $ins = $pdo->prepare(
+            'INSERT INTO event_schedules (id, rental_order_id, schedule_type, scheduled_at, venue_address, lead_staff_id, fleet_vehicle, status, notes)
+             VALUES (:id, :roid, :tp, :sat, :va, :sid, :fv, :st, :nt)'
+        );
+        $count = 0;
+        foreach ($entries as $entry) {
+            $rawAt = str_replace('T', ' ', $entry['at']);
+            if ($rawAt === '') continue;
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/', $rawAt)) {
+                continue;
+            }
+            if (strlen($rawAt) === 10) {
+                $rawAt .= ' 08:00:00';
+            } elseif (strlen($rawAt) === 16) {
+                $rawAt .= ':00';
+            }
+            $ins->execute([
+                ':id' => uuidv4(),
+                ':roid' => $ro['id'],
+                ':tp' => $entry['type'],
+                ':sat' => $rawAt,
+                ':va' => $ro['venue_address'],
+                ':sid' => $leadStaffId,
+                ':fv' => $fleetVehicle,
+                ':st' => 'Scheduled',
+                ':nt' => $notes ?: null,
+            ]);
+            $count++;
+        }
+
+        write_audit_log($pdo, $actor, 'ORDER_SCHEDULE_SAVED', 'rental_orders', $orderNumber, null, [
+            'lead_staff_id' => $leadStaffId,
+            'fleet_vehicle' => $fleetVehicle,
+            'schedules_count' => $count,
+        ]);
+
+        $pdo->commit();
+        json_ok([
+            'orderNumber' => $orderNumber,
+            'leadStaffId' => $leadStaffId,
+            'fleetVehicle' => $fleetVehicle,
+            'schedulesCount' => $count,
+        ]);
+    } catch (Throwable $err) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $err;
+    }
+}
+
+function ops_handle_public_portfolio(PDO $pdo): never {
+    try {
+        $stmt = $pdo->query(
+            "SELECT id, title, subtitle, category, image_url, display_order, created_at
+             FROM cms_portfolio_items
+             WHERE is_active = 1 AND deleted_at IS NULL
+             ORDER BY display_order ASC, created_at DESC
+             LIMIT 60"
+        );
+        $rows = array_map(static fn(array $p): array => [
+            'id' => $p['id'],
+            'title' => $p['title'],
+            'subtitle' => $p['subtitle'],
+            'category' => $p['category'],
+            'image' => $p['image_url'],
+            'isCms' => true,
+            'createdAt' => $p['created_at'],
+        ], $stmt->fetchAll());
+        json_ok($rows, ['total' => count($rows)]);
+    } catch (Throwable) {
+        json_ok([], ['total' => 0]);
+    }
+}
+
+function ops_handle_admin_create_portfolio(PDO $pdo): never {
+    $actor = require_auth_roles(['admin', 'owner']);
+    verify_csrf_header();
+
+    $contentType = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
+    $isMultipart = str_contains($contentType, 'multipart/form-data');
+    $body = $isMultipart ? $_POST : read_json_body(16384);
+
+    $title = mb_substr(trim((string)($body['title'] ?? '')), 0, 160);
+    $subtitle = mb_substr(trim((string)($body['subtitle'] ?? '')), 0, 240);
+    $category = strtolower(trim((string)($body['category'] ?? 'konser')));
+    $allowedCats = ['konser', 'wedding', 'korporasi', 'komunitas', 'festival', 'lighting'];
+    if (!in_array($category, $allowedCats, true)) {
+        $category = 'konser';
+    }
+    $displayOrder = max(1, min(9999, (int)($body['displayOrder'] ?? 10)));
+
+    if ($title === '' || $subtitle === '') {
+        json_err('VALIDATION_ERROR', 'Judul dan keterangan singkat dokumentasi wajib diisi.', 422);
+    }
+
+    $imageUrl = '';
+    if ($isMultipart && !empty($_FILES['photo']) && is_array($_FILES['photo']) && ($_FILES['photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+        $imageUrl = ops_save_uploaded_image($_FILES['photo'], 'assets/images/cms', 'cms');
+    } else {
+        $rawUrl = trim((string)($body['imageUrl'] ?? ''));
+        if ($rawUrl !== '' && preg_match('#^assets/images/[A-Za-z0-9/_.-]+\.(jpg|jpeg|png|webp)$#i', ltrim($rawUrl, './'))) {
+            $imageUrl = ltrim($rawUrl, './');
+        }
+    }
+    if ($imageUrl === '') {
+        json_err('MISSING_PHOTO', 'Unggah file foto dokumentasi (JPG/PNG/WebP) maksimal 5 MB.', 422);
+    }
+
+    $id = uuidv4();
+    $pdo->prepare(
+        'INSERT INTO cms_portfolio_items (id, title, subtitle, category, image_url, display_order, is_active, created_by)
+         VALUES (:id, :tt, :st, :cat, :img, :ord, 1, :cb)'
+    )->execute([
+        ':id' => $id,
+        ':tt' => $title,
+        ':st' => $subtitle,
+        ':cat' => $category,
+        ':img' => $imageUrl,
+        ':ord' => $displayOrder,
+        ':cb' => $actor['id'],
+    ]);
+
+    write_audit_log($pdo, $actor, 'CMS_PORTFOLIO_CREATED', 'cms_portfolio_items', $id, null, ['title' => $title, 'category' => $category]);
+    json_ok([
+        'id' => $id,
+        'title' => $title,
+        'subtitle' => $subtitle,
+        'category' => $category,
+        'image' => $imageUrl,
+        'displayOrder' => $displayOrder,
+        'isActive' => true,
+        'isCms' => true,
+    ], [], 201);
+}
+
+function ops_handle_admin_delete_portfolio(PDO $pdo, string $id): never {
+    $actor = require_auth_roles(['admin', 'owner']);
+    verify_csrf_header();
+
+    $stmt = $pdo->prepare('SELECT id, title FROM cms_portfolio_items WHERE id = :id AND deleted_at IS NULL LIMIT 1');
+    $stmt->execute([':id' => $id]);
+    $item = $stmt->fetch();
+    if (!$item) {
+        json_err('PORTFOLIO_NOT_FOUND', 'Item portofolio CMS tidak ditemukan.', 404);
+    }
+
+    $pdo->prepare('UPDATE cms_portfolio_items SET is_active = 0, deleted_at = NOW() WHERE id = :id')->execute([':id' => $id]);
+    write_audit_log($pdo, $actor, 'CMS_PORTFOLIO_DELETED', 'cms_portfolio_items', $id, ['title' => $item['title']], ['deleted' => true]);
+
+    json_ok(['id' => $id, 'deleted' => true]);
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dhanis-pro-shell-v51';
+const CACHE_NAME = 'dhanis-pro-shell-v52';
 const ASSETS = [
   './',
   './index.html',
@@ -8,9 +8,9 @@ const ASSETS = [
   './assets/fonts/source-sans-3-400.woff2',
   './assets/fonts/source-sans-3-600.woff2',
   './assets/fonts/source-sans-3-700.woff2',
-  './styles/tokens.css?v=20261211a',
-  './styles/components.css?v=20261211a',
-  './js/theme-init.js?v=20261211a',
+  './styles/tokens.css?v=20261215a',
+  './styles/components.css?v=20261215a',
+  './js/theme-init.js?v=20261215a',
   './js/data.js',
   './js/ai-agent.js',
   './js/core/utils.js',
@@ -22,7 +22,7 @@ const ASSETS = [
   './js/views/blog.js',
   './js/views/about.js',
   './js/views/customer.js',
-  './js/app.js?v=20261211a',
+  './js/app.js?v=20261215a',
   './assets/icons/favicon-32.png',
   './assets/icons/icon-192.png',
   './assets/images/logo/dhanis-production-logo.png',

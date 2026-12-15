@@ -51,6 +51,18 @@ try {
 
     if ($method === 'GET' && $route === '/auth/me') {
         $user = current_auth_user();
+        if ($user !== null) {
+            $err = validate_active_session_user($pdo, $user);
+            if ($err !== null) {
+                start_secure_session();
+                json_ok([
+                    'authenticated' => false,
+                    'user' => null,
+                    'csrf_token' => csrf_token(),
+                    'reason' => $err['error'],
+                ]);
+            }
+        }
         json_ok([
             'authenticated' => $user !== null,
             'user' => $user,
@@ -118,6 +130,7 @@ try {
             'organization' => (string)($row['organization_name'] ?: ''),
         ];
         $_SESSION['auth_user'] = $authUser;
+        $_SESSION['last_activity_at'] = time();
 
         $pdo->prepare('UPDATE users SET last_login_at = NOW() WHERE id = :id')->execute([':id' => $authUser['id']]);
         write_audit_log($pdo, $authUser, 'LOGIN_SUCCESS', 'users', $authUser['id'], null, ['role' => $authUser['role']]);
@@ -196,6 +209,7 @@ try {
             'organization' => mb_substr(trim((string)($body['organization'] ?? 'Individu')), 0, 120),
         ];
         $_SESSION['auth_user'] = $authUser;
+        $_SESSION['last_activity_at'] = time();
 
         json_ok([
             'authenticated' => true,
@@ -226,8 +240,16 @@ try {
         json_ok(['authenticated' => false]);
     }
 
+    if ($method === 'POST' && $route === '/auth/change-password') {
+        ops_handle_change_password($pdo);
+    }
+
     if ($method === 'GET' && $route === '/auth/my-bookings') {
         ops_handle_my_bookings($pdo);
+    }
+
+    if ($method === 'GET' && $route === '/portfolio') {
+        ops_handle_public_portfolio($pdo);
     }
 
     if ($method === 'GET' && $route === '/categories') {
@@ -602,6 +624,26 @@ try {
         ops_handle_return_order($pdo, $m[1]);
     }
 
+    if ($method === 'POST' && preg_match('#^/rental-orders/([A-Za-z0-9_-]+)/schedule$#', $route, $m)) {
+        ops_handle_save_order_schedule($pdo, $m[1]);
+    }
+
+    if ($method === 'POST' && preg_match('#^/maintenance/([A-Za-z0-9_-]+)/resolve$#', $route, $m)) {
+        ops_handle_resolve_maintenance($pdo, $m[1]);
+    }
+
+    if ($method === 'POST' && $route === '/admin/bookings') {
+        ops_handle_admin_create_booking($pdo);
+    }
+
+    if ($method === 'PATCH' && preg_match('#^/admin/bookings/([A-Za-z0-9_-]+)$#', $route, $m)) {
+        ops_handle_admin_update_booking($pdo, $m[1]);
+    }
+
+    if ($method === 'POST' && preg_match('#^/admin/bookings/([A-Za-z0-9_-]+)/cancel$#', $route, $m)) {
+        ops_handle_admin_cancel_booking($pdo, $m[1]);
+    }
+
     if ($method === 'POST' && $route === '/invoices') {
         ops_handle_create_invoice($pdo);
     }
@@ -612,6 +654,10 @@ try {
 
     if ($method === 'GET' && preg_match('#^/payments/([A-Za-z0-9_-]+)/proof$#', $route, $m)) {
         ops_handle_serve_payment_proof($pdo, $m[1]);
+    }
+
+    if ($method === 'POST' && preg_match('#^/payments/([A-Za-z0-9_-]+)/reject$#', $route, $m)) {
+        ops_handle_reject_payment($pdo, $m[1]);
     }
 
     if ($method === 'POST' && $route === '/payments') {
@@ -626,12 +672,36 @@ try {
         ops_handle_admin_equipment_create($pdo);
     }
 
+    if ($method === 'POST' && preg_match('#^/admin/equipment/([A-Za-z0-9_-]+)/photo$#', $route, $m)) {
+        ops_handle_admin_equipment_photo($pdo, $m[1]);
+    }
+
     if ($method === 'PATCH' && preg_match('#^/admin/equipment/([A-Za-z0-9_-]+)$#', $route, $m)) {
         ops_handle_admin_equipment_patch($pdo, $m[1]);
     }
 
+    if ($method === 'DELETE' && preg_match('#^/admin/equipment/([A-Za-z0-9_-]+)$#', $route, $m)) {
+        ops_handle_admin_equipment_delete($pdo, $m[1]);
+    }
+
+    if ($method === 'POST' && $route === '/admin/portfolio') {
+        ops_handle_admin_create_portfolio($pdo);
+    }
+
+    if ($method === 'DELETE' && preg_match('#^/admin/portfolio/([A-Za-z0-9_-]+)$#', $route, $m)) {
+        ops_handle_admin_delete_portfolio($pdo, $m[1]);
+    }
+
     if ($method === 'GET' && $route === '/owner/users') {
         ops_handle_owner_users_list($pdo);
+    }
+
+    if ($method === 'POST' && $route === '/owner/users') {
+        ops_handle_owner_create_user($pdo);
+    }
+
+    if ($method === 'POST' && preg_match('#^/owner/users/([A-Za-z0-9_-]+)/reset-password$#', $route, $m)) {
+        ops_handle_owner_reset_password($pdo, $m[1]);
     }
 
     if ($method === 'PATCH' && preg_match('#^/owner/users/([A-Za-z0-9_-]+)$#', $route, $m)) {

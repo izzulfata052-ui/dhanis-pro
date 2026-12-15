@@ -631,41 +631,109 @@ export function openDocumentPreview(kind, id) {
   openModal(`${docTitle} (${docNo})`, html);
 }
 
-export function openCreateQuotationModal(bookingCode) {
+export function openPackingListPreview(orderNumber) {
+  const ro = state.rentalOrders.find((r) => r.orderNumber === orderNumber || r.number === orderNumber);
+  if (!ro) return;
+  const schedules = (state.eventSchedules || []).filter((s) => s.orderNumber === ro.orderNumber);
+  const leadStaff = schedules.find((s) => s.leadStaffName)?.leadStaffName || '-';
+  const fleetVehicle = schedules.find((s) => s.fleetVehicle)?.fleetVehicle || '-';
+  const schedSummary = schedules.length
+    ? schedules.map((s) => `${s.scheduleType}: ${String(s.scheduledAt || '').slice(0, 16)}`).join(' · ')
+    : 'Belum dijadwalkan';
+  const items = Array.isArray(ro.items) ? ro.items : [];
+  const html = `
+    <div class="doc-paper">
+      <div class="doc-paper-header">
+        <div style="display:flex;gap:12px;align-items:flex-start;">
+          <img src="${esc(assetPath('assets/images/logo/dhanis-production-logo.png'))}" alt="Logo Dhanis Production" width="84" height="28" style="background:#111210;padding:4px 8px;border-radius:4px;">
+          <div>
+            <strong class="mono" style="font-size:1rem;">DHANIS PRODUCTION</strong><br>
+            <span style="font-size:0.8rem;">${esc(COMPANY_INFO.address)}</span><br>
+            <span style="font-size:0.8rem;">${esc(COMPANY_INFO.phone)}</span>
+          </div>
+        </div>
+        <div style="text-align:right;">
+          <strong style="font-size:0.96rem;">SURAT JALAN / PACKING LIST</strong><br>
+          <span class="mono" style="font-weight:700;">${esc(ro.orderNumber)}</span><br>
+          <span class="badge badge-neutral" style="margin-top:4px;">DOKUMEN GUDANG (TANPA HARGA)</span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:0.84rem;margin-bottom:12px;padding:10px 12px;border:1px solid #CBD5E1;border-radius:6px;">
+        <div><strong>Booking:</strong> <span class="mono">${esc(ro.bookingId || '-')}</span><br><strong>Klien:</strong> ${esc(ro.customerName || '-')} (${esc(ro.whatsapp || '-')})</div>
+        <div><strong>Acara:</strong> ${esc(ro.eventName || ro.eventType || '-')}<br><strong>Tanggal:</strong> ${esc(ro.startDate || '-')}${ro.endDate && ro.endDate !== ro.startDate ? ` s/d ${esc(ro.endDate)}` : ''}</div>
+        <div><strong>Venue:</strong> ${esc(ro.venue || '-')} (${esc(ro.venueType || 'Outdoor')})<br><strong>PIC Kru:</strong> ${esc(leadStaff)} · <strong>Armada:</strong> ${esc(fleetVehicle)}</div>
+      </div>
+      <p style="font-size:0.82rem;margin:0 0 12px;"><strong>Jadwal Lapangan:</strong> ${esc(schedSummary)}</p>
+      <table class="data-table" style="margin-bottom:16px;border:1px solid #CBD5E1;">
+        <thead><tr><th>No</th><th>SKU</th><th>Nama Peralatan</th><th>Qty</th><th>Cek Muat</th><th>Cek Kembali</th></tr></thead>
+        <tbody>
+          ${items
+            .map(
+              (it, idx) => `<tr>
+                <td class="mono">${idx + 1}</td>
+                <td class="mono">${esc(it.sku || '-')}</td>
+                <td>${esc(it.name || it.equipmentId)}</td>
+                <td class="mono">${Number(it.qty || 1)} unit</td>
+                <td class="mono" style="text-align:center;">[ ${ro.prepChecked?.[it.equipmentId] || ro.prepChecked?.[it.dbEquipmentId] ? 'X' : ' '} ]</td>
+                <td class="mono" style="text-align:center;">[ ${it.returnedQty > 0 ? 'X' : ' '} ]</td>
+              </tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>
+      <div class="packing-sign-grid">
+        <div class="packing-sign-box"><strong>Koordinator Gudang</strong><div class="packing-sign-line"></div><span>Nama &amp; Tanggal</span></div>
+        <div class="packing-sign-box"><strong>Driver / PIC Lapangan</strong><div class="packing-sign-line"></div><span>${esc(leadStaff !== '-' ? leadStaff : 'Nama & Tanggal')}</span></div>
+        <div class="packing-sign-box"><strong>Penerima di Venue</strong><div class="packing-sign-line"></div><span>Nama &amp; No. HP</span></div>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;" class="no-print">
+      <button type="button" class="btn btn-primary" id="print-doc-btn">Cetak / Simpan PDF</button>
+    </div>
+  `;
+  openModal(`Surat Jalan & Packing List (${ro.orderNumber})`, html);
+}
+
+export function openCreateQuotationModal(bookingCode, options = {}) {
   const bk = state.bookings.find((b) => b.id === bookingCode);
   if (!bk) return;
+  const isRevision = Boolean(options.isRevision);
+  const prevQt = state.quotations.find((q) => q.bookingId === bookingCode && ['Sent', 'Draft'].includes(q.status))
+    || state.quotations.find((q) => q.bookingId === bookingCode);
+  const prevFee = Array.isArray(prevQt?.additionalFees) && prevQt.additionalFees[0] ? prevQt.additionalFees[0] : null;
   const sub = calcItemsSubtotal(bk.items);
   const validDefault = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
   openModal(
-    `Buat & Kirim Quotation (${bk.id})`,
+    `${isRevision ? 'Revisi Quotation' : 'Buat & Kirim Quotation'} (${bk.id})`,
     `<form id="create-quotation-form" data-bk-code="${esc(bk.id)}" novalidate>
-      <div class="alert alert-info" style="margin-bottom:12px;">
+      <div class="alert ${isRevision ? 'alert-warning' : 'alert-info'}" style="margin-bottom:12px;">
         <strong>${esc(bk.eventName || bk.eventType)}</strong> (${esc(bk.customerName)}) | Subtotal Item: <strong class="mono">${rp(sub)}</strong>
+        ${isRevision && prevQt ? `<div style="margin-top:4px;font-size:0.84rem;">Revisi baru (v${Number(prevQt.version || 1) + 1}) akan menggantikan penawaran ${esc(prevQt.number)} menjadi berstatus <strong>Superseded</strong>.</div>` : ''}
       </div>
       <div class="grid-2">
         <div class="form-group">
           <label for="qt-fee-label" class="form-label">Keterangan Biaya Tambahan</label>
-          <input id="qt-fee-label" class="form-control" value="Transportasi & Instalasi Area DIY">
+          <input id="qt-fee-label" class="form-control" value="${esc(prevFee?.label || 'Transportasi & Instalasi Area DIY')}">
         </div>
         <div class="form-group">
           <label for="qt-fee-amount" class="form-label">Nominal Biaya Tambahan (Rp)</label>
-          <input id="qt-fee-amount" type="number" min="0" class="form-control mono" value="250000">
+          <input id="qt-fee-amount" type="number" min="0" class="form-control mono" value="${esc(prevFee?.amount ?? 250000)}">
         </div>
       </div>
       <div class="grid-2">
         <div class="form-group">
           <label for="qt-discount" class="form-label">Diskon Disetujui (Rp)</label>
-          <input id="qt-discount" type="number" min="0" class="form-control mono" value="0">
+          <input id="qt-discount" type="number" min="0" class="form-control mono" value="${esc(prevQt?.discount ?? 0)}">
         </div>
         <div class="form-group">
           <label for="qt-discount-reason" class="form-label">Alasan Diskon (Wajib bila > 0)</label>
-          <input id="qt-discount-reason" class="form-control" placeholder="Contoh: Paket bundling event kampus">
+          <input id="qt-discount-reason" class="form-control" value="${esc(prevQt?.discountReason || '')}" placeholder="Contoh: Paket bundling event kampus">
         </div>
       </div>
       <div class="grid-2">
         <div class="form-group">
           <label for="qt-dp" class="form-label">Ketentuan DP (%)</label>
-          <input id="qt-dp" type="number" min="30" max="100" class="form-control mono" value="40">
+          <input id="qt-dp" type="number" min="30" max="100" class="form-control mono" value="${esc(prevQt?.dpPercent ?? 40)}">
         </div>
         <div class="form-group">
           <label for="qt-valid-until" class="form-label">Berlaku Hingga</label>
@@ -674,10 +742,10 @@ export function openCreateQuotationModal(bookingCode) {
       </div>
       <div class="form-group">
         <label for="qt-terms" class="form-label">Syarat &amp; Ketentuan</label>
-        <textarea id="qt-terms" class="form-control">Harga mencakup instalasi, pengujian audio/visual, operator standby, dan pembongkaran pasca acara. DP diperlukan untuk penguncian jadwal.</textarea>
+        <textarea id="qt-terms" class="form-control">${esc(prevQt?.terms || 'Harga mencakup instalasi, pengujian audio/visual, operator standby, dan pembongkaran pasca acara. DP diperlukan untuk penguncian jadwal.')}</textarea>
       </div>
       <div id="qt-form-error" class="form-error" hidden></div>
-      <button type="submit" class="btn btn-primary" style="width:100%;margin-top:8px;">Simpan ke MariaDB &amp; Kirim Quotation</button>
+      <button type="submit" class="btn btn-primary" style="width:100%;margin-top:8px;">${isRevision ? 'Simpan Revisi Quotation' : 'Simpan ke MariaDB & Kirim Quotation'}</button>
     </form>`
   );
 }

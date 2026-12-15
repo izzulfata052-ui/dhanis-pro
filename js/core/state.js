@@ -1,9 +1,10 @@
 import {
   COMPANY_INFO,
   INITIAL_CLIENT_REVIEWS,
-  INITIAL_EQUIPMENT
+  INITIAL_EQUIPMENT,
+  PORTFOLIO_ITEMS
 } from '../data.js';
-import { loadStoredJson, saveStoredJson, daysBetweenInclusive } from './utils.js';
+import { loadStoredJson, saveStoredJson, daysBetweenInclusive, todayISO } from './utils.js';
 
 export const STORAGE_PREFS_KEY = 'dhanis_pro_prefs_v1';
 export const STORAGE_SESSION_KEY = 'dhanis_pro_session_v1';
@@ -116,14 +117,27 @@ export const state = {
   equipment: structuredClone(INITIAL_EQUIPMENT),
   // Operational records are hydrated strictly from MariaDB (/api/v1/internal/workspace & /api/v1/auth/my-bookings).
   bookings: [],
+  calendarBookings: [],
   quotations: [],
   rentalOrders: [],
+  eventSchedules: [],
+  staffList: [],
   invoices: [],
   payments: [],
   maintenanceRecords: [],
   customers: [],
+  cmsPortfolio: [],
+  portfolioItems: structuredClone(PORTFOLIO_ITEMS),
   auditLogs: [],
-  users: []
+  users: [],
+  workspaceQuery: '',
+  workspaceDateFrom: '',
+  workspaceDateTo: '',
+  workspacePage: 1,
+  workspaceLimit: 25,
+  workspaceMeta: null,
+  calendarMonth: todayISO().slice(0, 7),
+  calendarSelectedDate: todayISO()
 };
 
 export function persistPreferences() {
@@ -226,12 +240,17 @@ export function clearAuthenticatedUser() {
   state.workspaceLoading = false;
   state.workspaceError = '';
   state.bookings = [];
+  state.calendarBookings = [];
   state.quotations = [];
   state.rentalOrders = [];
+  state.eventSchedules = [];
+  state.staffList = [];
   state.invoices = [];
   state.payments = [];
   state.maintenanceRecords = [];
   state.customers = [];
+  state.cmsPortfolio = [];
   state.auditLogs = [];
   state.users = [];
+  state.workspaceMeta = null;
 }

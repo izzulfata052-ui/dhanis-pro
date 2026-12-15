@@ -4780,3 +4780,170 @@ html[data-theme="dark"] .brand-loader-text {
     transition: opacity 160ms ease !important;
   }
 }
+
+
+/* Admin Portal P0 & P1 Operational Controls (Solid Surface, Zero Slop) */
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 12px;
+  margin-bottom: 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.admin-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.admin-thumb {
+  display: block;
+  width: 56px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  flex-shrink: 0;
+}
+
+.admin-calendar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.admin-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.admin-cal-weekday {
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+  padding: 6px 4px;
+}
+
+.admin-cal-weekday.is-weekend {
+  color: var(--color-accent);
+}
+
+.admin-cal-cell {
+  min-height: 76px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+
+.admin-cal-cell.is-empty {
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+  pointer-events: none;
+}
+
+.admin-cal-cell.is-weekend {
+  background: var(--color-surface-subtle);
+}
+
+.admin-cal-cell.is-today {
+  border-color: var(--color-text-primary);
+  border-width: 2px;
+}
+
+.admin-cal-cell.is-selected {
+  border-color: var(--color-accent);
+  border-width: 2px;
+  background: var(--color-surface-subtle);
+}
+
+.admin-cal-day-num {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.admin-cal-badge {
+  font-size: 0.7rem;
+  padding: 2px 6px;
+}
+
+.admin-cal-day-detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 18px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.packing-sign-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.packing-sign-box {
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  padding: 12px;
+  text-align: center;
+  font-size: 0.8rem;
+}
+
+.packing-sign-line {
+  height: 44px;
+  border-bottom: 1px solid #64748B;
+  margin-bottom: 6px;
+}
+
+html[data-theme="dark"] .admin-cal-cell,
+html[data-theme="dark"] .admin-cal-day-num {
+  color: #FFFFFF;
+}
+
+html[data-theme="dark"] .admin-cal-cell.is-selected {
+  border-color: #FFFFFF;
+}
+
+@media (max-width: 640px) {
+  .admin-calendar-grid {
+    gap: 3px;
+  }
+  .admin-cal-cell {
+    min-height: 54px;
+    padding: 5px;
+  }
+  .admin-cal-badge {
+    font-size: 0.62rem;
+    padding: 1px 4px;
+  }
+  .packing-sign-grid {
+    grid-template-columns: 1fr;
+  }
+}

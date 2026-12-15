@@ -72,6 +72,9 @@ async function main() {
   const cleanupBookingCodes = [];
   const cleanupEquipmentSkus = [];
   const cleanupProofFiles = [];
+  const cleanupEmails = [];
+  const cleanupCmsIds = [];
+  const cleanupAssetFiles = [];
   let createdOrderNumber = null;
 
   try {
@@ -195,6 +198,11 @@ async function main() {
     console.log(`[PASS] Customer approved Quotation (${qtNo})`);
 
     // 5. Admin confirms Rental Order & locks availability (BR-005)
+    const avBefore = await pub.req('/inventory/availability?sku=LT-BEAM-PAR&start_date=2026-12-28&end_date=2026-12-28');
+    assert.equal(avBefore.status, 200);
+    const beforeUnits = avBefore.json.data.available_units;
+    assert.ok(beforeUnits >= 1, `Need at least 1 LT-BEAM-PAR available before test (got ${beforeUnits})`);
+
     const roCreate = await admin.req('/rental-orders', {
       method: 'POST',
       csrf: true,
@@ -205,12 +213,12 @@ async function main() {
     createdOrderNumber = roNo;
     assert.equal(roCreate.json.data.lockedItems, 2);
 
-    // Check deterministic availability dropped by 1 for LT-BEAM-PAR on 2026-12-28 (3 total -> 2 available)
+    // Check deterministic availability dropped by 1 for LT-BEAM-PAR on 2026-12-28
     const avAfter = await pub.req('/inventory/availability?sku=LT-BEAM-PAR&start_date=2026-12-28&end_date=2026-12-28');
     assert.equal(avAfter.status, 200);
-    assert.equal(avAfter.json.data.available_units, 2);
+    assert.equal(avAfter.json.data.available_units, beforeUnits - 1);
 
-    // Overbooking conflict check (409 INSUFFICIENT_STOCK): request 3 units of LT-BEAM-PAR on same date
+    // Overbooking conflict check (409 INSUFFICIENT_STOCK): request more units than available on same date
     const conflictBk = await cust.req('/bookings', {
       method: 'POST',
       body: {
@@ -221,7 +229,7 @@ async function main() {
         start_date: '2026-12-28',
         end_date: '2026-12-28',
         venue_address: 'Bantul',
-        items: [{ equipment_id: 'LT-BEAM-PAR', qty: 3, duration: 1 }]
+        items: [{ equipment_id: 'LT-BEAM-PAR', qty: avAfter.json.data.available_units + 1, duration: 1 }]
       }
     });
     const conflictCode = conflictBk.json.data.booking_code;
@@ -385,6 +393,209 @@ async function main() {
     assert.ok(auditRes.json.data.length > 0);
     console.log('[PASS] Owner user management & audit logs verified');
 
+    // 11B. P0 + P1 Full Verification Suite
+    // (a) Manual booking -> Edit -> Quotation v1 -> Quotation v2 (v1 becomes Superseded) -> Approve -> RO -> Schedule -> Invoice -> Proof -> Reject proof -> Cancel booking + Release stock locks
+    const manRes = await admin.req('/admin/bookings', {
+      method: 'POST',
+      csrf: true,
+      body: {
+        source: 'WhatsApp',
+        customerName: 'Klien Manual QA',
+        whatsapp: '081988887777',
+        organization: 'EO QA Manual',
+        eventName: 'QA P0 Manual Event',
+        eventType: 'Konser / Festival',
+        eventStart: '2026-12-22',
+        eventEnd: '2026-12-22',
+        venue: 'Lapangan QA Bantul',
+        guests: 250,
+        items: [{ equipmentId: 'SS-PS-10K', qty: 1 }]
+      }
+    });
+    assert.equal(manRes.status, 201, `Manual booking failed: ${JSON.stringify(manRes.json)}`);
+    const manCode = manRes.json.data.bookingCode;
+    cleanupBookingCodes.push(manCode);
+
+    const editRes = await admin.req(`/admin/bookings/${encodeURIComponent(manCode)}`, {
+      method: 'PATCH',
+      csrf: true,
+      body: {
+        eventName: 'QA P0 Manual Event Revised',
+        eventStart: '2026-12-23',
+        eventEnd: '2026-12-23',
+        venue: 'Gedung QA Sleman',
+        items: [{ equipmentId: 'SS-PS-10K', qty: 1 }]
+      }
+    });
+    assert.equal(editRes.status, 200, `Edit booking failed: ${JSON.stringify(editRes.json)}`);
+
+    const qv1 = await admin.req('/quotations', {
+      method: 'POST',
+      csrf: true,
+      body: { booking_code: manCode, fee_amount: 100000 }
+    });
+    assert.equal(qv1.status, 201);
+    const qv2 = await admin.req('/quotations', {
+      method: 'POST',
+      csrf: true,
+      body: { booking_code: manCode, fee_amount: 200000 }
+    });
+    assert.equal(qv2.status, 201);
+    assert.equal(qv2.json.data.version, 2);
+    assert.equal(qv2.json.data.supersededCount, 1);
+
+    await admin.req(`/quotations/${encodeURIComponent(qv2.json.data.number)}/approve`, { method: 'POST', csrf: true, body: {} });
+    const manRo = await admin.req('/rental-orders', { method: 'POST', csrf: true, body: { booking_code: manCode } });
+    assert.equal(manRo.status, 201);
+    const manRoNo = manRo.json.data.orderNumber;
+
+    // P1.1 Workspace search + pagination + staffList
+    const wsSearch = await admin.req(`/internal/workspace?q=${encodeURIComponent(manCode)}&page=1&limit=10`);
+    assert.equal(wsSearch.status, 200);
+    assert.ok(wsSearch.json.meta?.pagination?.bookingsTotal >= 1);
+    assert.ok(Array.isArray(wsSearch.json.data.staffList) && wsSearch.json.data.staffList.length >= 1);
+    assert.ok(Array.isArray(wsSearch.json.data.calendarBookings));
+
+    // P1.2 Order Schedule (Crew & Fleet)
+    const leadStaffId = wsSearch.json.data.staffList[0].id;
+    const schedRes = await admin.req(`/rental-orders/${encodeURIComponent(manRoNo)}/schedule`, {
+      method: 'POST',
+      csrf: true,
+      body: {
+        leadStaffId,
+        fleetVehicle: 'Gran Max Box QA-999',
+        loadingAt: '2026-12-23T06:00',
+        checksoundAt: '2026-12-23T09:00',
+        teardownAt: '2026-12-23T22:00',
+        notes: 'Uji jadwal QA'
+      }
+    });
+    assert.equal(schedRes.status, 200);
+    assert.equal(schedRes.json.data.schedulesCount, 3);
+
+    // Reject payment proof
+    const manInv = await admin.req('/invoices', { method: 'POST', csrf: true, body: { order_number: manRoNo, invoice_type: 'DP' } });
+    assert.equal(manInv.status, 201);
+    const rejFd = new FormData();
+    rejFd.append('invoice_number', manInv.json.data.number);
+    rejFd.append('stage', 'DP');
+    rejFd.append('amount', '500000');
+    rejFd.append('method', 'Transfer Bank BCA');
+    rejFd.append('reference_no', `QA-REJ-${Date.now()}`);
+    rejFd.append('proof_file', new Blob([Buffer.from(SAMPLE_PNG_BASE64, 'base64')], { type: 'image/png' }), 'rej.png');
+    const rejUp = await admin.req('/payments/proof', { method: 'POST', csrf: true, formData: rejFd });
+    assert.equal(rejUp.status, 201);
+    const rejPay = await admin.req(`/payments/${encodeURIComponent(rejUp.json.data.code)}/reject`, {
+      method: 'POST',
+      csrf: true,
+      body: { reason: 'Nominal transfer tidak sesuai invoice QA' }
+    });
+    assert.equal(rejPay.status, 200);
+    assert.equal(rejPay.json.data.verificationStatus, 'Rejected');
+
+    // Cancel booking & auto-release stock lock
+    const cancelRes = await admin.req(`/admin/bookings/${encodeURIComponent(manCode)}/cancel`, {
+      method: 'POST',
+      csrf: true,
+      body: { action: 'cancel', reason: 'Klien membatalkan jadwal dalam pengujian QA' }
+    });
+    assert.equal(cancelRes.status, 200);
+    assert.equal(cancelRes.json.data.status, 'Cancelled');
+    assert.ok(cancelRes.json.data.releasedLocks >= 1);
+
+    // Resolve maintenance created in step 9
+    const mntListWs = await admin.req('/internal/workspace?limit=10');
+    const openMnt = mntListWs.json.data.maintenanceRecords.find((m) => m.orderNumber === roNo && m.status !== 'Resolved');
+    assert.ok(openMnt, 'Expected open maintenance record from step 9 return');
+    const resMnt = await admin.req(`/maintenance/${encodeURIComponent(openMnt.id)}/resolve`, {
+      method: 'POST',
+      csrf: true,
+      body: { resolutionNotes: 'Diperbaiki selama QA' }
+    });
+    assert.equal(resMnt.status, 200);
+    assert.equal(resMnt.json.data.maintenanceStatus, 'Resolved');
+
+    // Equipment full PATCH + photo upload + soft-delete archive
+    const eqPatch2 = await admin.req(`/admin/equipment/${encodeURIComponent(qaSku)}`, {
+      method: 'PATCH',
+      csrf: true,
+      body: { name: 'QA Monitor Renamed', brand: 'QA Brand', show_price: false }
+    });
+    assert.equal(eqPatch2.status, 200);
+    assert.equal(eqPatch2.json.data.show_price, false);
+    const eqPhotoFd = new FormData();
+    eqPhotoFd.append('photo', new Blob([Buffer.from(SAMPLE_PNG_BASE64, 'base64')], { type: 'image/png' }), 'eq.png');
+    const eqPhotoRes = await admin.req(`/admin/equipment/${encodeURIComponent(qaSku)}/photo`, {
+      method: 'POST',
+      csrf: true,
+      formData: eqPhotoFd
+    });
+    assert.equal(eqPhotoRes.status, 201);
+    cleanupAssetFiles.push(path.join(ROOT, eqPhotoRes.json.data.imageUrl));
+    const eqDel = await admin.req(`/admin/equipment/${encodeURIComponent(qaSku)}`, { method: 'DELETE', csrf: true });
+    assert.equal(eqDel.status, 200);
+    assert.equal(eqDel.json.data.archived, true);
+
+    // Owner create temp user -> change password -> reset password -> disable -> active session gets 401 ACCOUNT_DISABLED
+    const tempEmail = `qa_temp_${Date.now()}@dhanispro.local`;
+    cleanupEmails.push(tempEmail);
+    const createUserRes = await owner.req('/owner/users', {
+      method: 'POST',
+      csrf: true,
+      body: {
+        fullName: 'QA Temp Staff',
+        email: tempEmail,
+        phone: '081233334444',
+        role: 'staff',
+        jobFunction: 'Teknisi QA',
+        password: 'TempPassword#1'
+      }
+    });
+    assert.equal(createUserRes.status, 201);
+    const tempUserId = createUserRes.json.data.id;
+    const tempSess = new ApiSession();
+    await tempSess.login(tempEmail, 'TempPassword#1');
+    const chPw = await tempSess.req('/auth/change-password', {
+      method: 'POST',
+      csrf: true,
+      body: { currentPassword: 'TempPassword#1', newPassword: 'TempPassword#2' }
+    });
+    assert.equal(chPw.status, 200);
+    const rstPw = await owner.req(`/owner/users/${encodeURIComponent(tempUserId)}/reset-password`, {
+      method: 'POST',
+      csrf: true,
+      body: { newPassword: 'TempPassword#3' }
+    });
+    assert.equal(rstPw.status, 200);
+    await owner.req(`/owner/users/${encodeURIComponent(tempUserId)}`, {
+      method: 'PATCH',
+      csrf: true,
+      body: { is_active: false }
+    });
+    const killedRes = await tempSess.req('/internal/workspace');
+    assert.equal(killedRes.status, 401, 'Disabled user active session must immediately return 401');
+    assert.equal(killedRes.json?.error?.code, 'ACCOUNT_DISABLED');
+
+    // P1.5 CMS Portfolio upload -> Public GET /portfolio -> Delete
+    const cmsFd = new FormData();
+    cmsFd.append('title', 'QA Portfolio Event');
+    cmsFd.append('subtitle', 'Pengujian CMS P1');
+    cmsFd.append('category', 'konser');
+    cmsFd.append('photo', new Blob([Buffer.from(SAMPLE_PNG_BASE64, 'base64')], { type: 'image/png' }), 'cms.png');
+    const cmsCreate = await admin.req('/admin/portfolio', { method: 'POST', csrf: true, formData: cmsFd });
+    assert.equal(cmsCreate.status, 201);
+    const cmsId = cmsCreate.json.data.id;
+    cleanupCmsIds.push(cmsId);
+    cleanupAssetFiles.push(path.join(ROOT, cmsCreate.json.data.image));
+    const pubPf = await pub.req('/portfolio');
+    assert.equal(pubPf.status, 200);
+    assert.ok(pubPf.json.data.some((p) => p.id === cmsId), 'CMS item must appear in public GET /portfolio');
+    const cmsDel = await admin.req(`/admin/portfolio/${encodeURIComponent(cmsId)}`, { method: 'DELETE', csrf: true });
+    assert.equal(cmsDel.status, 200);
+    const pubPfAfter = await pub.req('/portfolio');
+    assert.ok(!pubPfAfter.json.data.some((p) => p.id === cmsId), 'Deleted CMS item must not appear publicly');
+    console.log('[PASS] P0 + P1 full suite verified (manual/edit/revise/reject/cancel/resolve/photo/archive/users/realtime-401/schedule/search/CMS)');
+
     // 12. Gemini AI Chat + SSE Streaming + Reset
     const aiChat = await pub.req('/ai/chat', {
       method: 'POST',
@@ -447,6 +658,7 @@ async function main() {
         }
         runMysql(`
           DELETE m FROM maintenance_records m INNER JOIN rental_orders ro ON ro.id = m.rental_order_id INNER JOIN bookings b ON b.id = ro.booking_id WHERE b.booking_code IN (${inList});
+          DELETE es FROM event_schedules es INNER JOIN rental_orders ro ON ro.id = es.rental_order_id INNER JOIN bookings b ON b.id = ro.booking_id WHERE b.booking_code IN (${inList});
           DELETE p FROM payments p INNER JOIN invoices i ON i.id = p.invoice_id INNER JOIN rental_orders ro ON ro.id = i.rental_order_id INNER JOIN bookings b ON b.id = ro.booking_id WHERE b.booking_code IN (${inList});
           DELETE i FROM invoices i INNER JOIN rental_orders ro ON ro.id = i.rental_order_id INNER JOIN bookings b ON b.id = ro.booking_id WHERE b.booking_code IN (${inList});
           DELETE ea FROM equipment_availability ea INNER JOIN rental_orders ro ON ro.id = ea.rental_order_id INNER JOIN bookings b ON b.id = ro.booking_id WHERE b.booking_code IN (${inList});
@@ -464,8 +676,20 @@ async function main() {
       if (createdOrderNumber) {
         runMysql(`DELETE FROM audit_logs WHERE entity_id = '${createdOrderNumber.replace(/'/g, '')}';`);
       }
+      if (cleanupEmails.length > 0) {
+        const emList = cleanupEmails.map((e) => `'${e.replace(/'/g, '')}'`).join(',');
+        runMysql(`
+          DELETE s FROM staff s INNER JOIN users u ON u.id = s.user_id WHERE u.email IN (${emList});
+          DELETE FROM users WHERE email IN (${emList});
+        `);
+      }
+      if (cleanupCmsIds.length > 0) {
+        const idList = cleanupCmsIds.map((i) => `'${i.replace(/'/g, '')}'`).join(',');
+        runMysql(`DELETE FROM cms_portfolio_items WHERE id IN (${idList});`);
+      }
+      runMysql(`DELETE FROM customers WHERE whatsapp_number = '081988887777' AND user_id IS NULL;`);
       runMysql('DELETE FROM api_rate_limits;');
-      for (const fp of cleanupProofFiles) {
+      for (const fp of [...cleanupProofFiles, ...cleanupAssetFiles]) {
         if (fs.existsSync(fp)) fs.unlinkSync(fp);
       }
       console.log('[CLEANUP] Temporary QA records, rate limits, and uploaded proof PNG removed cleanly.');

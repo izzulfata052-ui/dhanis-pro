@@ -1,5 +1,5 @@
-import { INITIAL_EQUIPMENT } from '../data.js';
-import { hasLocalPhpApi, getBasePrefix } from './utils.js';
+import { INITIAL_EQUIPMENT, PORTFOLIO_ITEMS } from '../data.js';
+import { hasLocalPhpApi, getBasePrefix, assetPath } from './utils.js';
 import {
   state,
   applyAuthenticatedUser,
@@ -109,14 +109,62 @@ export async function syncCatalogFromLocalApi(onUpdated) {
   }
 }
 
-export async function hydrateInternalWorkspace(onUpdated) {
+export async function syncPortfolioFromLocalApi(onUpdated) {
+  if (!hasLocalPhpApi()) return;
+  try {
+    const res = await apiJson('/portfolio');
+    if (res.ok && Array.isArray(res.data)) {
+      const catLabels = {
+        konser: 'Konser & Festival',
+        wedding: 'Wedding & Resepsi',
+        korporasi: 'Korporasi & Seminar',
+        komunitas: 'Pengajian & Komunitas',
+        lighting: 'Lighting & Rigging',
+        festival: 'Festival'
+      };
+      const cmsMapped = res.data.map((p) => {
+        const resolved = assetPath(p.image);
+        return {
+          id: p.id,
+          category: p.category || 'konser',
+          categoryLabel: catLabels[p.category] || 'Dokumentasi Event',
+          title: p.title,
+          subtitle: p.subtitle,
+          src: resolved,
+          image: resolved,
+          alt: p.title,
+          isCms: true
+        };
+      });
+      state.portfolioItems = [...cmsMapped, ...PORTFOLIO_ITEMS];
+      if (typeof onUpdated === 'function') onUpdated();
+    }
+  } catch {
+    // Keep verified baseline portfolio items when offline.
+  }
+}
+
+export async function hydrateInternalWorkspace(onUpdated, overrides = {}) {
   if (!hasLocalPhpApi() || !state.authenticated || !['admin', 'staff', 'owner'].includes(state.role)) {
     return false;
   }
+  if (overrides.q !== undefined) state.workspaceQuery = String(overrides.q);
+  if (overrides.dateFrom !== undefined) state.workspaceDateFrom = String(overrides.dateFrom);
+  if (overrides.dateTo !== undefined) state.workspaceDateTo = String(overrides.dateTo);
+  if (overrides.page !== undefined) state.workspacePage = Math.max(1, Number(overrides.page) || 1);
+  if (overrides.limit !== undefined) state.workspaceLimit = Math.min(100, Math.max(10, Number(overrides.limit) || 25));
+
+  const params = new URLSearchParams();
+  if (state.workspaceQuery) params.set('q', state.workspaceQuery);
+  if (state.workspaceDateFrom) params.set('date_from', state.workspaceDateFrom);
+  if (state.workspaceDateTo) params.set('date_to', state.workspaceDateTo);
+  params.set('page', String(state.workspacePage));
+  params.set('limit', String(state.workspaceLimit));
+
   state.workspaceLoading = true;
   state.workspaceError = '';
   try {
-    const res = await apiJson('/internal/workspace');
+    const res = await apiJson(`/internal/workspace?${params.toString()}`);
     state.workspaceLoading = false;
     if (!res.ok || !res.data) {
       state.workspaceError = res.error?.message || `Gagal memuat data operasional dari server (HTTP ${res.status}).`;
@@ -126,14 +174,19 @@ export async function hydrateInternalWorkspace(onUpdated) {
     const d = res.data;
     mergeEquipmentRows(d.equipment);
     state.bookings = Array.isArray(d.bookings) ? d.bookings : [];
+    state.calendarBookings = Array.isArray(d.calendarBookings) ? d.calendarBookings : state.bookings;
     state.quotations = Array.isArray(d.quotations) ? d.quotations : [];
     state.rentalOrders = normalizeRentalOrders(d.rentalOrders);
+    state.eventSchedules = Array.isArray(d.eventSchedules) ? d.eventSchedules : [];
+    state.staffList = Array.isArray(d.staffList) ? d.staffList : [];
     state.invoices = Array.isArray(d.invoices) ? d.invoices : [];
     state.payments = Array.isArray(d.payments) ? d.payments : [];
     state.maintenanceRecords = Array.isArray(d.maintenanceRecords) ? d.maintenanceRecords : [];
     state.customers = Array.isArray(d.customers) ? d.customers : [];
+    state.cmsPortfolio = Array.isArray(d.cmsPortfolio) ? d.cmsPortfolio : [];
     state.auditLogs = Array.isArray(d.auditLogs) ? d.auditLogs : [];
     state.users = Array.isArray(d.users) ? d.users : [];
+    state.workspaceMeta = res.meta || null;
     if (!state.aiInternalBookingId && state.bookings.length > 0) {
       state.aiInternalBookingId = state.bookings[0].id;
     }
@@ -387,4 +440,58 @@ export function apiPatchEquipment(equipKey, payload) {
 
 export function apiPatchOwnerUser(userId, isActive) {
   return apiJson(`/owner/users/${encodeURIComponent(userId)}`, { method: 'PATCH', body: { is_active: Boolean(isActive) }, csrf: true });
+}
+
+export function apiCreateOwnerUser(payload) {
+  return apiJson('/owner/users', { method: 'POST', body: payload, csrf: true });
+}
+
+export function apiResetOwnerUserPassword(userId, newPassword) {
+  return apiJson(`/owner/users/${encodeURIComponent(userId)}/reset-password`, { method: 'POST', body: { newPassword }, csrf: true });
+}
+
+export function apiChangeOwnPassword(currentPassword, newPassword) {
+  return apiJson('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword }, csrf: true });
+}
+
+export function apiCancelBooking(bookingCode, action, reason) {
+  return apiJson(`/admin/bookings/${encodeURIComponent(bookingCode)}/cancel`, { method: 'POST', body: { action, reason }, csrf: true });
+}
+
+export function apiCreateManualBooking(payload) {
+  return apiJson('/admin/bookings', { method: 'POST', body: payload, csrf: true });
+}
+
+export function apiUpdateBooking(bookingCode, payload) {
+  return apiJson(`/admin/bookings/${encodeURIComponent(bookingCode)}`, { method: 'PATCH', body: payload, csrf: true });
+}
+
+export function apiResolveMaintenance(recordId, resolutionNotes = '') {
+  return apiJson(`/maintenance/${encodeURIComponent(recordId)}/resolve`, { method: 'POST', body: { resolutionNotes }, csrf: true });
+}
+
+export function apiRejectPayment(paymentCode, reason) {
+  return apiJson(`/payments/${encodeURIComponent(paymentCode)}/reject`, { method: 'POST', body: { reason }, csrf: true });
+}
+
+export function apiUploadEquipmentPhoto(equipKey, file) {
+  const fd = new FormData();
+  fd.append('photo', file);
+  return apiFormData(`/admin/equipment/${encodeURIComponent(equipKey)}/photo`, fd);
+}
+
+export function apiArchiveEquipment(equipKey) {
+  return apiJson(`/admin/equipment/${encodeURIComponent(equipKey)}`, { method: 'DELETE', csrf: true });
+}
+
+export function apiSaveOrderSchedule(orderNumber, payload) {
+  return apiJson(`/rental-orders/${encodeURIComponent(orderNumber)}/schedule`, { method: 'POST', body: payload, csrf: true });
+}
+
+export function apiCreatePortfolioItem(formData) {
+  return apiFormData('/admin/portfolio', formData);
+}
+
+export function apiDeletePortfolioItem(id) {
+  return apiJson(`/admin/portfolio/${encodeURIComponent(id)}`, { method: 'DELETE', csrf: true });
 }

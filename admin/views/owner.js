@@ -138,7 +138,10 @@ export function renderOwnerUsers() {
     <div class="page-header">
       <div>
         <h1>Manajemen Pengguna &amp; Hak Akses (RBAC)</h1>
-        <p class="page-desc">Daftar akun internal aktif. Hanya Owner yang dapat mengaktifkan atau menonaktifkan akses staf dan admin.</p>
+        <p class="page-desc">Daftar akun internal aktif. Hanya Owner yang dapat menambah akun tim, reset kata sandi, atau menonaktifkan akses staf dan admin.</p>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="btn btn-primary" id="open-owner-create-user-btn">+ Tambah Akun Tim</button>
       </div>
     </div>
     <div class="table-wrap">
@@ -156,10 +159,11 @@ export function renderOwnerUsers() {
                     <td data-label="Role"><span class="badge badge-neutral mono">${esc(String(u.role || '').toUpperCase())}</span></td>
                     <td data-label="Login" class="mono" style="font-size:0.78rem;">${esc(u.lastLoginAt || '-')}</td>
                     <td data-label="Status">${u.active ? statusBadge('Aktif') : statusBadge('Nonaktif')}</td>
-                    <td data-label="Aksi">${
+                    <td data-label="Aksi" style="display:flex;gap:6px;flex-wrap:wrap;">${
                       u.id === state.authUser?.id
                         ? '<span class="form-hint">Akun Owner Aktif</span>'
-                        : `<button type="button" class="btn btn-secondary" data-toggle-user="${esc(u.id)}" data-user-next-active="${u.active ? '0' : '1'}">${u.active ? 'Nonaktifkan' : 'Aktifkan'}</button>`
+                        : `<button type="button" class="btn btn-secondary" data-owner-reset-pw="${esc(u.id)}" data-owner-reset-email="${esc(u.email)}">Reset Password</button>
+                           <button type="button" class="btn btn-secondary" data-toggle-user="${esc(u.id)}" data-user-next-active="${u.active ? '0' : '1'}">${u.active ? 'Nonaktifkan' : 'Aktifkan'}</button>`
                     }</td>
                   </tr>`
                   )

@@ -14,7 +14,7 @@ Di domain Vercel (`*.vercel.app`), `hasLocalPhpApi()` mengembalikan `false`, seh
 
 ## 1. GitHub
 
-Repositori: `https://github.com/izzulfata052-ui/dhanis-pro-prototype` (private).
+Repositori: `https://github.com/izzulfata052-ui/dhanis-pro` (private, remote `origin`). Repo lama disimpan sebagai remote `legacy` (`dhanis-pro-prototype`).
 
 ```bash
 git add -A
@@ -45,7 +45,7 @@ URL yang muncul dapat diklaim ke akun Vercel setelah login.
 
 ### Opsi B: Integrasi Git (disarankan untuk auto-deploy)
 
-1. Buka [vercel.com/new](https://vercel.com/new) lalu import repo GitHub `dhanis-pro-prototype`.
+1. Buka [vercel.com/new](https://vercel.com/new) lalu import repo GitHub `dhanis-pro`.
 2. Framework Preset: **Other**. Build Command dan Output Directory dibiarkan kosong.
 3. Root Directory: `.` (root repo).
 4. Klik **Deploy**. Setiap `git push` ke `main` akan memicu deployment baru.

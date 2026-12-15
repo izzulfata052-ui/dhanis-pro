@@ -32,7 +32,20 @@ import {
   apiReturnOrder,
   apiCreateEquipment,
   apiPatchEquipment,
-  apiPatchOwnerUser
+  apiPatchOwnerUser,
+  apiCreateOwnerUser,
+  apiResetOwnerUserPassword,
+  apiChangeOwnPassword,
+  apiCancelBooking,
+  apiCreateManualBooking,
+  apiUpdateBooking,
+  apiResolveMaintenance,
+  apiRejectPayment,
+  apiUploadEquipmentPhoto,
+  apiArchiveEquipment,
+  apiSaveOrderSchedule,
+  apiCreatePortfolioItem,
+  apiDeletePortfolioItem
 } from '../js/core/api.js';
 import {
   showToast,
@@ -43,6 +56,7 @@ import {
   closeDrawer,
   toggleDrawer,
   openDocumentPreview,
+  openPackingListPreview,
   openCreateQuotationModal,
   dismissInitialPreloader,
   showAppLoader,
@@ -57,6 +71,7 @@ import {
   renderAdminInvoices,
   renderAdminPayments,
   renderAdminCustomers,
+  renderAdminCms,
   renderAdminAI
 } from './views/admin.js';
 import {
@@ -84,6 +99,7 @@ const ROUTE_TITLES = {
   'admin-invoices': 'Invoice & Tagihan | Dhanis Pro',
   'admin-payments': 'Verifikasi Pembayaran | Dhanis Pro',
   'admin-customers': 'Data Pelanggan | Dhanis Pro',
+  'admin-cms': 'Portofolio & Konten Publik | Dhanis Pro',
   'admin-ai': 'Dhanis AI Internal | Dhanis Pro',
   'staff-dashboard': 'Dashboard Staf Lapangan | Dhanis Pro',
   'staff-schedule': 'Jadwal Pengiriman & Loading | Dhanis Pro',
@@ -105,6 +121,7 @@ const ROUTE_LOADER_LABELS = {
   'admin-invoices': 'MEMUAT DATA INVOICE',
   'admin-payments': 'MEMUAT VERIFIKASI PEMBAYARAN',
   'admin-customers': 'MEMUAT DATA PELANGGAN',
+  'admin-cms': 'MEMUAT PORTOFOLIO CMS',
   'admin-ai': 'MEMUAT DHANIS AI INTERNAL',
   'staff-dashboard': 'MEMUAT DASHBOARD STAF',
   'staff-schedule': 'MEMUAT JADWAL EVENT',
@@ -153,6 +170,7 @@ function getNavForInternalRole(role) {
           title: 'Operasional & AI',
           items: [
             { route: 'admin-customers', label: 'Pelanggan' },
+            { route: 'admin-cms', label: 'Portofolio & Konten' },
             { route: 'admin-ai', label: 'Dhanis AI Workspace' },
             { route: 'owner-reports', label: 'Laporan' }
           ]
@@ -265,11 +283,217 @@ function openInternalAccountModal() {
         <li class="spec-row"><span class="spec-key">Peran / Role</span><span class="badge badge-neutral mono">${esc(state.role.toUpperCase())}</span></li>
         <li class="spec-row"><span class="spec-key">Portal</span><span>Operasional Internal (/admin/)</span></li>
       </ul>
+      <details style="margin-bottom:16px;padding:12px;border:1px solid var(--color-border);border-radius:6px;">
+        <summary style="cursor:pointer;font-weight:700;">Ganti Kata Sandi Akun Saya</summary>
+        <form id="change-own-pw-form" style="margin-top:12px;" novalidate>
+          <div class="form-group"><label for="cp-current" class="form-label">Kata Sandi Saat Ini *</label><input id="cp-current" type="password" class="form-control" autocomplete="current-password" required></div>
+          <div class="form-group"><label for="cp-new" class="form-label">Kata Sandi Baru (min 8 karakter) *</label><input id="cp-new" type="password" class="form-control" autocomplete="new-password" required></div>
+          <div id="cp-error" class="form-error" hidden></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Simpan Kata Sandi Baru</button>
+        </form>
+      </details>
       <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
         <a href="../" class="btn btn-secondary">Buka Website Publik</a>
         <button type="button" class="btn btn-danger" data-action="server-logout">Keluar Sesi (${esc(state.role.toUpperCase())})</button>
       </div>
     `
+  );
+}
+
+function openManualBookingModal() {
+  const eqOptions = state.equipment.map((e) => `<option value="${esc(e.id)}">[${esc(e.sku)}] ${esc(e.name)}</option>`).join('');
+  const d = todayISO();
+  openModal(
+    'Input Booking Manual (WA / Telepon / Walk-in)',
+    `<form id="manual-booking-form" novalidate>
+      <div class="grid-2">
+        <div class="form-group"><label for="mb-source" class="form-label">Sumber Pesanan</label><select id="mb-source" class="form-control"><option value="WhatsApp">WhatsApp</option><option value="Telepon">Telepon</option><option value="Walk-in">Walk-in Gudang</option></select></div>
+        <div class="form-group"><label for="mb-cust" class="form-label">Nama Klien / Panitia *</label><input id="mb-cust" class="form-control" required></div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group"><label for="mb-wa" class="form-label">No. WhatsApp (9-15 digit) *</label><input id="mb-wa" class="form-control mono" placeholder="081234567890" required></div>
+        <div class="form-group"><label for="mb-org" class="form-label">Instansi / Komunitas</label><input id="mb-org" class="form-control" placeholder="Individu / Nama EO"></div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group"><label for="mb-event" class="form-label">Nama Acara *</label><input id="mb-event" class="form-control" required></div>
+        <div class="form-group"><label for="mb-type" class="form-label">Jenis Acara</label><select id="mb-type" class="form-control"><option>Konser / Festival</option><option>Wedding</option><option>Korporasi / Seminar</option><option>Pengajian / Komunitas</option><option>Acara Umum</option></select></div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group"><label for="mb-start" class="form-label">Tanggal Mulai *</label><input id="mb-start" type="date" class="form-control" value="${esc(d)}" required></div>
+        <div class="form-group"><label for="mb-end" class="form-label">Tanggal Selesai *</label><input id="mb-end" type="date" class="form-control" value="${esc(d)}" required></div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group"><label for="mb-venue" class="form-label">Lokasi Venue *</label><input id="mb-venue" class="form-control" required></div>
+        <div class="form-group"><label for="mb-guests" class="form-label">Estimasi Tamu</label><input id="mb-guests" type="number" min="0" class="form-control mono" value="200"></div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group"><label for="mb-eq1" class="form-label">Peralatan Utama *</label><select id="mb-eq1" class="form-control">${eqOptions}</select></div>
+        <div class="form-group"><label for="mb-qty1" class="form-label">Qty *</label><input id="mb-qty1" type="number" min="1" max="50" class="form-control mono" value="1"></div>
+      </div>
+      <div class="form-group"><label for="mb-notes" class="form-label">Catatan Teknis</label><textarea id="mb-notes" class="form-control" rows="2"></textarea></div>
+      <div id="mb-error" class="form-error" hidden></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Simpan Booking Manual ke MariaDB</button>
+    </form>`
+  );
+}
+
+function openEditBookingModal(bkCode) {
+  const bk = state.bookings.find((b) => b.id === bkCode);
+  if (!bk) return;
+  const firstItem = bk.items?.[0] || {};
+  const eqOptions = state.equipment.map((e) => `<option value="${esc(e.id)}" ${e.id === firstItem.equipmentId ? 'selected' : ''}>[${esc(e.sku)}] ${esc(e.name)}</option>`).join('');
+  openModal(
+    `Ubah Detail Booking (${bk.id})`,
+    `<form id="edit-booking-form" data-bk-code="${esc(bk.id)}" novalidate>
+      <div class="form-group"><label for="eb-event" class="form-label">Nama Acara *</label><input id="eb-event" class="form-control" value="${esc(bk.eventName || bk.eventType)}" required></div>
+      <div class="grid-2">
+        <div class="form-group"><label for="eb-start" class="form-label">Tanggal Mulai *</label><input id="eb-start" type="date" class="form-control" value="${esc(bk.startDate)}" required></div>
+        <div class="form-group"><label for="eb-end" class="form-label">Tanggal Selesai *</label><input id="eb-end" type="date" class="form-control" value="${esc(bk.endDate || bk.startDate)}" required></div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group"><label for="eb-venue" class="form-label">Venue *</label><input id="eb-venue" class="form-control" value="${esc(bk.venue)}" required></div>
+        <div class="form-group"><label for="eb-guests" class="form-label">Estimasi Tamu</label><input id="eb-guests" type="number" min="0" class="form-control mono" value="${esc(bk.guests || 0)}"></div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group"><label for="eb-eq1" class="form-label">Item Utama</label><select id="eb-eq1" class="form-control">${eqOptions}</select></div>
+        <div class="form-group"><label for="eb-qty1" class="form-label">Qty</label><input id="eb-qty1" type="number" min="1" max="50" class="form-control mono" value="${esc(firstItem.qty || 1)}"></div>
+      </div>
+      <div class="form-group"><label for="eb-notes" class="form-label">Catatan</label><textarea id="eb-notes" class="form-control" rows="2">${esc(bk.notes || '')}</textarea></div>
+      <div id="eb-error" class="form-error" hidden></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Simpan Perubahan Booking</button>
+    </form>`
+  );
+}
+
+function openCancelBookingModal(bkCode) {
+  const bk = state.bookings.find((b) => b.id === bkCode);
+  if (!bk) return;
+  openModal(
+    `Tolak / Batalkan Booking (${bk.id})`,
+    `<form id="cancel-booking-form" data-bk-code="${esc(bk.id)}" novalidate>
+      <div class="alert alert-warning" style="margin-bottom:12px;">
+        Aksi ini akan mengubah status <strong>${esc(bk.eventName || bk.eventType)}</strong>, otomatis melepas kunci stok (<code>Released</code>), dan membatalkan invoice Unpaid terkait.
+      </div>
+      <div class="form-group">
+        <label for="cb-action" class="form-label">Jenis Aksi</label>
+        <select id="cb-action" class="form-control">
+          <option value="cancel">Batalkan Booking (Cancelled)</option>
+          <option value="reject">Tolak Permintaan (Rejected)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="cb-reason" class="form-label">Alasan (Wajib, min 5 karakter) *</label>
+        <textarea id="cb-reason" class="form-control" placeholder="Contoh: Jadwal bentrok atau klien membatalkan acara." required></textarea>
+      </div>
+      <div id="cb-error" class="form-error" hidden></div>
+      <button type="submit" class="btn btn-danger" style="width:100%;">Konfirmasi &amp; Lepas Kunci Stok</button>
+    </form>`
+  );
+}
+
+function openRejectPaymentModal(payCode) {
+  openModal(
+    `Tolak Bukti Pembayaran (${payCode})`,
+    `<form id="reject-payment-form" data-pay-code="${esc(payCode)}" novalidate>
+      <div class="form-group">
+        <label for="rp-reason" class="form-label">Alasan Penolakan (min 5 karakter) *</label>
+        <textarea id="rp-reason" class="form-control" placeholder="Contoh: Nominal tidak sesuai tagihan atau bukti transfer buram." required></textarea>
+      </div>
+      <div id="rp-error" class="form-error" hidden></div>
+      <button type="submit" class="btn btn-danger" style="width:100%;">Tolak Bukti Transfer</button>
+    </form>`
+  );
+}
+
+function openEditEquipmentModal(eqId) {
+  const eq = state.equipment.find((e) => e.id === eqId);
+  if (!eq) return;
+  openModal(
+    `Edit Peralatan & Foto (${eq.sku})`,
+    `<form id="edit-equipment-form" data-eq-id="${esc(eq.id)}" novalidate>
+      <div class="form-group"><label for="ee-name" class="form-label">Nama Peralatan *</label><input id="ee-name" class="form-control" value="${esc(eq.name)}" required></div>
+      <div class="grid-2">
+        <div class="form-group"><label for="ee-brand" class="form-label">Brand</label><input id="ee-brand" class="form-control" value="${esc(eq.brand || '')}"></div>
+        <div class="form-group"><label for="ee-cat" class="form-label">Kategori</label><select id="ee-cat" class="form-control">${CATEGORIES.filter((c) => c.slug !== 'all').map((c) => `<option value="${esc(c.slug)}" ${c.slug === eq.category ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+      </div>
+      <div class="grid-3">
+        <div class="form-group"><label for="ee-price" class="form-label">Harga (Rp)</label><input id="ee-price" type="number" min="0" class="form-control mono" value="${esc(eq.unitPrice)}"></div>
+        <div class="form-group"><label for="ee-stock" class="form-label">Total Unit</label><input id="ee-stock" type="number" min="1" class="form-control mono" value="${esc(eq.totalUnits)}"></div>
+        <div class="form-group"><label for="ee-buffer" class="form-label">Buffer</label><input id="ee-buffer" type="number" min="0" class="form-control mono" value="${esc(eq.bufferUnits || 0)}"></div>
+      </div>
+      <div class="form-group"><label for="ee-desc" class="form-label">Deskripsi Singkat</label><textarea id="ee-desc" class="form-control" rows="2">${esc(eq.shortDesc || '')}</textarea></div>
+      <div class="form-group"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input id="ee-show-price" type="checkbox" ${eq.showPrice !== false ? 'checked' : ''}> Tampilkan harga di katalog publik</label></div>
+      <div class="form-group"><label for="ee-photo" class="form-label">Unggah Foto Baru (JPG/PNG/WebP, maks 5 MB, opsional)</label><input id="ee-photo" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="form-control"></div>
+      <div id="ee-error" class="form-error" hidden></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Simpan Perubahan Produk</button>
+    </form>`
+  );
+}
+
+function openOrderScheduleModal(orderNumber) {
+  const ro = state.rentalOrders.find((r) => r.orderNumber === orderNumber);
+  if (!ro) return;
+  const existing = (state.eventSchedules || []).filter((s) => s.orderNumber === orderNumber);
+  const byType = (tp) => {
+    const found = existing.find((s) => s.scheduleType === tp);
+    return found?.scheduledAt ? String(found.scheduledAt).replace(' ', 'T').slice(0, 16) : '';
+  };
+  const currentStaff = existing.find((s) => s.leadStaffId)?.leadStaffId || '';
+  const currentFleet = existing.find((s) => s.fleetVehicle)?.fleetVehicle || '';
+  const currentNotes = existing.find((s) => s.notes)?.notes || '';
+  const staffOpts = (state.staffList || [])
+    .map((s) => `<option value="${esc(s.id)}" ${s.id === currentStaff ? 'selected' : ''}>${esc(s.fullName)} (${esc(s.jobFunction)})</option>`)
+    .join('');
+
+  openModal(
+    `Atur Kru, Armada & Jadwal (${ro.orderNumber})`,
+    `<form id="order-schedule-form" data-ro-no="${esc(ro.orderNumber)}" novalidate>
+      <div class="grid-2">
+        <div class="form-group"><label for="os-staff" class="form-label">PIC Kru Lapangan</label><select id="os-staff" class="form-control"><option value="">-- Belum Ditunjuk --</option>${staffOpts}</select></div>
+        <div class="form-group"><label for="os-fleet" class="form-label">Armada / Kendaraan</label><input id="os-fleet" class="form-control" placeholder="Contoh: Gran Max Box AB-1234-XY" value="${esc(currentFleet)}"></div>
+      </div>
+      <div class="grid-3">
+        <div class="form-group"><label for="os-loading" class="form-label">Waktu Loading</label><input id="os-loading" type="datetime-local" class="form-control" value="${esc(byType('Loading'))}"></div>
+        <div class="form-group"><label for="os-checksound" class="form-label">Check Sound</label><input id="os-checksound" type="datetime-local" class="form-control" value="${esc(byType('Check Sound'))}"></div>
+        <div class="form-group"><label for="os-teardown" class="form-label">Bongkaran</label><input id="os-teardown" type="datetime-local" class="form-control" value="${esc(byType('Bongkaran'))}"></div>
+      </div>
+      <div class="form-group"><label for="os-notes" class="form-label">Catatan Lapangan</label><textarea id="os-notes" class="form-control" rows="2">${esc(currentNotes)}</textarea></div>
+      <div id="os-error" class="form-error" hidden></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Simpan Jadwal &amp; Penugasan Kru</button>
+    </form>`
+  );
+}
+
+function openOwnerCreateUserModal() {
+  openModal(
+    'Tambah Akun Tim Internal',
+    `<form id="owner-create-user-form" novalidate>
+      <div class="grid-2">
+        <div class="form-group"><label for="oc-name" class="form-label">Nama Lengkap *</label><input id="oc-name" class="form-control" required></div>
+        <div class="form-group"><label for="oc-role" class="form-label">Peran (Role) *</label><select id="oc-role" class="form-control"><option value="staff">Staff Gudang / Teknisi</option><option value="admin">Admin Operasional</option><option value="owner">Owner / Direktur</option></select></div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group"><label for="oc-email" class="form-label">Email *</label><input id="oc-email" type="email" class="form-control" required></div>
+        <div class="form-group"><label for="oc-phone" class="form-label">No. WhatsApp / HP</label><input id="oc-phone" class="form-control mono"></div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group"><label for="oc-job" class="form-label">Jabatan / Divisi</label><input id="oc-job" class="form-control" placeholder="Contoh: Teknisi Sound System"></div>
+        <div class="form-group"><label for="oc-pass" class="form-label">Password Awal (min 8 karakter) *</label><input id="oc-pass" type="password" class="form-control" required></div>
+      </div>
+      <div id="oc-error" class="form-error" hidden></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Buat Akun Tim</button>
+    </form>`
+  );
+}
+
+function openOwnerResetPasswordModal(userId, email) {
+  openModal(
+    `Reset Password (${email})`,
+    `<form id="owner-reset-pw-form" data-user-id="${esc(userId)}" novalidate>
+      <div class="form-group"><label for="orp-pass" class="form-label">Password Baru (min 8 karakter) *</label><input id="orp-pass" type="password" class="form-control" required></div>
+      <div id="orp-error" class="form-error" hidden></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Simpan Password Baru</button>
+    </form>`
   );
 }
 
@@ -463,6 +687,7 @@ function renderApp() {
     'admin-invoices': renderAdminInvoices,
     'admin-payments': renderAdminPayments,
     'admin-customers': renderAdminCustomers,
+    'admin-cms': renderAdminCms,
     'admin-ai': renderAdminAI,
     'staff-dashboard': renderStaffDashboard,
     'staff-schedule': renderStaffSchedule,
@@ -683,6 +908,50 @@ function bindViewEvents() {
     renderApp();
   });
 
+  document.getElementById('open-manual-booking-btn')?.addEventListener('click', openManualBookingModal);
+  document.getElementById('open-owner-create-user-btn')?.addEventListener('click', openOwnerCreateUserModal);
+
+  document.getElementById('admin-booking-search-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const q = document.getElementById('admin-bk-search')?.value.trim() || '';
+    const dateFrom = document.getElementById('admin-bk-from')?.value || '';
+    const dateTo = document.getElementById('admin-bk-to')?.value || '';
+    await withAppLoader('MEMUAT HASIL FILTER', () => hydrateInternalWorkspace(renderApp, { q, dateFrom, dateTo, page: 1 }), { mode: 'action', delayMs: 60, minShowMs: 240 });
+  });
+
+  document.getElementById('admin-bk-reset-btn')?.addEventListener('click', async () => {
+    await withAppLoader('MERESET FILTER', () => hydrateInternalWorkspace(renderApp, { q: '', dateFrom: '', dateTo: '', page: 1 }), { mode: 'action', delayMs: 60, minShowMs: 240 });
+  });
+
+  document.getElementById('admin-cms-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = document.getElementById('cms-form-error');
+    clearFieldErrors(e.target, err);
+    const title = document.getElementById('cms-title').value.trim();
+    const subtitle = document.getElementById('cms-subtitle').value.trim();
+    const category = document.getElementById('cms-category').value;
+    const displayOrder = document.getElementById('cms-order').value || '10';
+    const photo = document.getElementById('cms-photo')?.files?.[0];
+    if (!title || !subtitle || !photo) {
+      setFieldError(err, 'Lengkapi judul, keterangan singkat, dan unggah file foto.');
+      return;
+    }
+    const fd = new FormData();
+    fd.append('title', title);
+    fd.append('subtitle', subtitle);
+    fd.append('category', category);
+    fd.append('displayOrder', displayOrder);
+    fd.append('photo', photo);
+    const res = await withAppLoader('MENGUNGGAH DOKUMENTASI CMS', () => apiCreatePortfolioItem(fd), { mode: 'action', minShowMs: 300 });
+    if (!res.ok) {
+      setFieldError(err, res.error?.message || 'Gagal mengunggah dokumentasi.');
+      return;
+    }
+    await hydrateInternalWorkspace(null);
+    showToast(`Dokumentasi "${res.data?.title}" diterbitkan ke website publik.`);
+    renderApp();
+  });
+
   document.querySelectorAll('.staff-return-form').forEach((form) => {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -796,6 +1065,86 @@ document.addEventListener('click', async (e) => {
   }
   if (btn.dataset.createQt) {
     return openCreateQuotationModal(btn.dataset.createQt);
+  }
+  if (btn.dataset.reviseQt) {
+    return openCreateQuotationModal(btn.dataset.reviseQt, { isRevision: true });
+  }
+  if (btn.dataset.editBooking) {
+    return openEditBookingModal(btn.dataset.editBooking);
+  }
+  if (btn.dataset.cancelBooking) {
+    return openCancelBookingModal(btn.dataset.cancelBooking);
+  }
+  if (btn.dataset.rejectPayCode) {
+    return openRejectPaymentModal(btn.dataset.rejectPayCode);
+  }
+  if (btn.dataset.editEquipment) {
+    return openEditEquipmentModal(btn.dataset.editEquipment);
+  }
+  if (btn.dataset.scheduleOrder) {
+    return openOrderScheduleModal(btn.dataset.scheduleOrder);
+  }
+  if (btn.dataset.packingList) {
+    return openPackingListPreview(btn.dataset.packingList);
+  }
+  if (btn.dataset.ownerResetPw) {
+    return openOwnerResetPasswordModal(btn.dataset.ownerResetPw, btn.dataset.ownerResetEmail || '');
+  }
+  if (btn.dataset.bkPage) {
+    const page = Math.max(1, Number(btn.dataset.bkPage) || 1);
+    await withAppLoader('MEMUAT HALAMAN BOOKING', () => hydrateInternalWorkspace(renderApp, { page }), { mode: 'action', delayMs: 60, minShowMs: 240 });
+    return;
+  }
+  if (btn.dataset.calStep) {
+    const delta = Number(btn.dataset.calStep) || 0;
+    const [y, m] = String(state.calendarMonth || todayISO().slice(0, 7)).split('-').map(Number);
+    const dt = new Date(y, (m - 1) + delta, 1);
+    state.calendarMonth = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+    return renderApp();
+  }
+  if (btn.dataset.calDay) {
+    state.calendarSelectedDate = btn.dataset.calDay;
+    return renderApp();
+  }
+  if (btn.dataset.resolveMaint) {
+    const id = btn.dataset.resolveMaint;
+    const res = await withAppLoader('MENYELESAIKAN SERVIS', () => apiResolveMaintenance(id, 'Selesai diperiksa oleh tim.'), { mode: 'action', minShowMs: 280 });
+    if (!res.ok) {
+      showToast(res.error?.message || 'Gagal menyelesaikan perawatan.');
+      return;
+    }
+    await hydrateInternalWorkspace(null);
+    showToast('Catatan servis ditandai Resolved & unit kembali siap sewa.');
+    renderApp();
+    return;
+  }
+  if (btn.dataset.archiveEquipment) {
+    const eqId = btn.dataset.archiveEquipment;
+    const eq = state.equipment.find((x) => x.id === eqId);
+    if (!eq) return;
+    if (!window.confirm(`Arsipkan peralatan ${eq.sku} (${eq.name}) dari katalog?`)) return;
+    const res = await withAppLoader('MENGARSIPKAN PRODUK', () => apiArchiveEquipment(eq.id), { mode: 'action', minShowMs: 280 });
+    if (!res.ok) {
+      showToast(res.error?.message || 'Gagal mengarsipkan peralatan.');
+      return;
+    }
+    await hydrateInternalWorkspace(null);
+    showToast(`Peralatan ${eq.sku} berhasil diarsipkan.`);
+    renderApp();
+    return;
+  }
+  if (btn.dataset.deleteCms) {
+    const id = btn.dataset.deleteCms;
+    if (!window.confirm('Hapus foto dokumentasi ini dari website publik?')) return;
+    const res = await withAppLoader('MENGHAPUS DOKUMENTASI', () => apiDeletePortfolioItem(id), { mode: 'action', minShowMs: 240 });
+    if (!res.ok) {
+      showToast(res.error?.message || 'Gagal menghapus item CMS.');
+      return;
+    }
+    await hydrateInternalWorkspace(null);
+    showToast('Dokumentasi berhasil dihapus dari website publik.');
+    renderApp();
+    return;
   }
   if (btn.dataset.approveQt) {
     const qtNo = btn.dataset.approveQt;
@@ -1048,6 +1397,215 @@ document.addEventListener('submit', async (e) => {
     showToast(`Pembayaran ${rp(amount)} terverifikasi. Kuitansi ${rcpNo} diterbitkan.`);
     renderApp();
     if (rcpNo) openDocumentPreview('receipt', rcpNo);
+    return;
+  }
+
+  if (e.target.id === 'change-own-pw-form') {
+    e.preventDefault();
+    const err = document.getElementById('cp-error');
+    clearFieldErrors(e.target, err);
+    const cur = document.getElementById('cp-current').value;
+    const nxt = document.getElementById('cp-new').value;
+    const res = await withAppLoader('MEMPERBARUI KATA SANDI', () => apiChangeOwnPassword(cur, nxt), { mode: 'action', minShowMs: 260 });
+    if (!res.ok) {
+      setFieldError(err, res.error?.message || 'Gagal mengganti kata sandi.');
+      return;
+    }
+    closeModal();
+    showToast('Kata sandi akun berhasil diperbarui.');
+    return;
+  }
+
+  if (e.target.id === 'manual-booking-form') {
+    e.preventDefault();
+    const err = document.getElementById('mb-error');
+    clearFieldErrors(e.target, err);
+    const payload = {
+      source: document.getElementById('mb-source').value,
+      customerName: document.getElementById('mb-cust').value.trim(),
+      whatsapp: document.getElementById('mb-wa').value.trim(),
+      organization: document.getElementById('mb-org').value.trim() || 'Individu',
+      eventName: document.getElementById('mb-event').value.trim(),
+      eventType: document.getElementById('mb-type').value,
+      eventStart: document.getElementById('mb-start').value,
+      eventEnd: document.getElementById('mb-end').value,
+      venue: document.getElementById('mb-venue').value.trim(),
+      guests: Number(document.getElementById('mb-guests').value || 0),
+      notes: document.getElementById('mb-notes').value.trim(),
+      items: [{ equipmentId: document.getElementById('mb-eq1').value, qty: Number(document.getElementById('mb-qty1').value || 1) }]
+    };
+    const res = await withAppLoader('MENYIMPAN BOOKING MANUAL', () => apiCreateManualBooking(payload), { mode: 'action', minShowMs: 300 });
+    if (!res.ok) {
+      setFieldError(err, res.error?.message || 'Gagal menyimpan booking manual.');
+      return;
+    }
+    closeModal();
+    await hydrateInternalWorkspace(null, { page: 1 });
+    showToast(`Booking manual ${res.data?.bookingCode} berhasil dicatat.`);
+    renderApp();
+    return;
+  }
+
+  if (e.target.id === 'edit-booking-form') {
+    e.preventDefault();
+    const err = document.getElementById('eb-error');
+    clearFieldErrors(e.target, err);
+    const bkCode = e.target.dataset.bkCode;
+    const payload = {
+      eventName: document.getElementById('eb-event').value.trim(),
+      eventStart: document.getElementById('eb-start').value,
+      eventEnd: document.getElementById('eb-end').value,
+      venue: document.getElementById('eb-venue').value.trim(),
+      guests: Number(document.getElementById('eb-guests').value || 0),
+      notes: document.getElementById('eb-notes').value.trim(),
+      items: [{ equipmentId: document.getElementById('eb-eq1').value, qty: Number(document.getElementById('eb-qty1').value || 1) }]
+    };
+    const res = await withAppLoader('MEMPERBARUI BOOKING', () => apiUpdateBooking(bkCode, payload), { mode: 'action', minShowMs: 280 });
+    if (!res.ok) {
+      setFieldError(err, res.error?.message || 'Gagal memperbarui booking.');
+      return;
+    }
+    closeModal();
+    await hydrateInternalWorkspace(null);
+    showToast(`Booking ${bkCode} berhasil diperbarui.`);
+    renderApp();
+    return;
+  }
+
+  if (e.target.id === 'cancel-booking-form') {
+    e.preventDefault();
+    const err = document.getElementById('cb-error');
+    clearFieldErrors(e.target, err);
+    const bkCode = e.target.dataset.bkCode;
+    const action = document.getElementById('cb-action').value;
+    const reason = document.getElementById('cb-reason').value.trim();
+    const res = await withAppLoader('MEMPROSES PEMBATALAN BOOKING', () => apiCancelBooking(bkCode, action, reason), { mode: 'action', minShowMs: 300 });
+    if (!res.ok) {
+      setFieldError(err, res.error?.message || 'Gagal membatalkan booking.');
+      return;
+    }
+    closeModal();
+    await hydrateInternalWorkspace(null);
+    showToast(`Booking ${bkCode} diubah ke ${res.data?.status}. Kunci stok dilepas: ${res.data?.releasedLocks || 0}.`);
+    renderApp();
+    return;
+  }
+
+  if (e.target.id === 'reject-payment-form') {
+    e.preventDefault();
+    const err = document.getElementById('rp-error');
+    clearFieldErrors(e.target, err);
+    const payCode = e.target.dataset.payCode;
+    const reason = document.getElementById('rp-reason').value.trim();
+    const res = await withAppLoader('MENOLAK BUKTI PEMBAYARAN', () => apiRejectPayment(payCode, reason), { mode: 'action', minShowMs: 260 });
+    if (!res.ok) {
+      setFieldError(err, res.error?.message || 'Gagal menolak bukti pembayaran.');
+      return;
+    }
+    closeModal();
+    await hydrateInternalWorkspace(null);
+    showToast(`Bukti pembayaran ${payCode} ditolak dengan alasan tercatat.`);
+    renderApp();
+    return;
+  }
+
+  if (e.target.id === 'edit-equipment-form') {
+    e.preventDefault();
+    const err = document.getElementById('ee-error');
+    clearFieldErrors(e.target, err);
+    const eqId = e.target.dataset.eqId;
+    const payload = {
+      name: document.getElementById('ee-name').value.trim(),
+      brand: document.getElementById('ee-brand').value.trim(),
+      category: document.getElementById('ee-cat').value,
+      unit_price: Number(document.getElementById('ee-price').value || 0),
+      total_units: Number(document.getElementById('ee-stock').value || 1),
+      buffer_units: Number(document.getElementById('ee-buffer').value || 0),
+      description: document.getElementById('ee-desc').value.trim(),
+      show_price: Boolean(document.getElementById('ee-show-price').checked)
+    };
+    const photoFile = document.getElementById('ee-photo')?.files?.[0] || null;
+    const res = await withAppLoader('MENYIMPAN PERUBAHAN PRODUK', () => apiPatchEquipment(eqId, payload), { mode: 'action', minShowMs: 280 });
+    if (!res.ok) {
+      setFieldError(err, res.error?.message || 'Gagal memperbarui produk.');
+      return;
+    }
+    if (photoFile) {
+      const upRes = await withAppLoader('MENGUNGGAH FOTO PRODUK', () => apiUploadEquipmentPhoto(eqId, photoFile), { mode: 'action', minShowMs: 280 });
+      if (!upRes.ok) {
+        setFieldError(err, upRes.error?.message || 'Data tersimpan, namun foto gagal diunggah.');
+        return;
+      }
+    }
+    closeModal();
+    await hydrateInternalWorkspace(null);
+    showToast('Data peralatan berhasil diperbarui.');
+    renderApp();
+    return;
+  }
+
+  if (e.target.id === 'order-schedule-form') {
+    e.preventDefault();
+    const err = document.getElementById('os-error');
+    clearFieldErrors(e.target, err);
+    const roNo = e.target.dataset.roNo;
+    const payload = {
+      leadStaffId: document.getElementById('os-staff').value || '',
+      fleetVehicle: document.getElementById('os-fleet').value.trim(),
+      loadingAt: document.getElementById('os-loading').value,
+      checksoundAt: document.getElementById('os-checksound').value,
+      teardownAt: document.getElementById('os-teardown').value,
+      notes: document.getElementById('os-notes').value.trim()
+    };
+    const res = await withAppLoader('MENYIMPAN JADWAL KRU', () => apiSaveOrderSchedule(roNo, payload), { mode: 'action', minShowMs: 260 });
+    if (!res.ok) {
+      setFieldError(err, res.error?.message || 'Gagal menyimpan jadwal & kru.');
+      return;
+    }
+    closeModal();
+    await hydrateInternalWorkspace(null);
+    showToast(`Jadwal kru & armada ${roNo} berhasil diperbarui.`);
+    renderApp();
+    return;
+  }
+
+  if (e.target.id === 'owner-create-user-form') {
+    e.preventDefault();
+    const err = document.getElementById('oc-error');
+    clearFieldErrors(e.target, err);
+    const payload = {
+      fullName: document.getElementById('oc-name').value.trim(),
+      role: document.getElementById('oc-role').value,
+      email: document.getElementById('oc-email').value.trim(),
+      phone: document.getElementById('oc-phone').value.trim(),
+      jobFunction: document.getElementById('oc-job').value.trim(),
+      password: document.getElementById('oc-pass').value
+    };
+    const res = await withAppLoader('MEMBUAT AKUN TIM', () => apiCreateOwnerUser(payload), { mode: 'action', minShowMs: 280 });
+    if (!res.ok) {
+      setFieldError(err, res.error?.message || 'Gagal membuat akun tim.');
+      return;
+    }
+    closeModal();
+    await hydrateInternalWorkspace(null);
+    showToast(`Akun ${res.data?.email} (${res.data?.role}) berhasil dibuat.`);
+    renderApp();
+    return;
+  }
+
+  if (e.target.id === 'owner-reset-pw-form') {
+    e.preventDefault();
+    const err = document.getElementById('orp-error');
+    clearFieldErrors(e.target, err);
+    const userId = e.target.dataset.userId;
+    const newPassword = document.getElementById('orp-pass').value;
+    const res = await withAppLoader('MERESET PASSWORD AKUN', () => apiResetOwnerUserPassword(userId, newPassword), { mode: 'action', minShowMs: 260 });
+    if (!res.ok) {
+      setFieldError(err, res.error?.message || 'Gagal mereset password.');
+      return;
+    }
+    closeModal();
+    showToast(`Password akun ${res.data?.email} berhasil direset.`);
   }
 });
 

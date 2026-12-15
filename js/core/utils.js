@@ -118,6 +118,7 @@ export function statusBadge(status) {
     'Under Review': 'badge-warning',
     'Quotation Sent': 'badge-info',
     Sent: 'badge-info',
+    Superseded: 'badge-neutral',
     Approved: 'badge-success',
     Confirmed: 'badge-success',
     'In Progress': 'badge-warning',

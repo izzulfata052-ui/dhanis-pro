@@ -119,6 +119,42 @@ function verify_csrf_header(): void {
     }
 }
 
+function destroy_auth_session(): void {
+    $_SESSION = [];
+    if (PHP_SAPI !== 'cli' && ini_get('session.use_cookies')) {
+        $p = session_get_cookie_params();
+        setcookie(session_name(), '', [
+            'expires' => time() - 3600,
+            'path' => $p['path'] ?: '/',
+            'domain' => $p['domain'] ?: '',
+            'secure' => (bool)$p['secure'],
+            'httponly' => true,
+            'samesite' => $p['samesite'] ?: 'Lax',
+        ]);
+    }
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_destroy();
+    }
+}
+
+function validate_active_session_user(PDO $pdo, array $user): ?array {
+    $idleLimit = 14400; // 4 jam batas tidak aktif
+    $lastActivity = (int)($_SESSION['last_activity_at'] ?? 0);
+    if ($lastActivity > 0 && (time() - $lastActivity) > $idleLimit) {
+        destroy_auth_session();
+        return ['error' => 'SESSION_EXPIRED', 'message' => 'Sesi login Anda telah berakhir karena tidak aktif selama 4 jam. Silakan masuk kembali.'];
+    }
+    $stmt = $pdo->prepare('SELECT is_active, deleted_at FROM users WHERE id = :id LIMIT 1');
+    $stmt->execute([':id' => $user['id']]);
+    $row = $stmt->fetch();
+    if (!$row || $row['deleted_at'] !== null || (int)$row['is_active'] !== 1) {
+        destroy_auth_session();
+        return ['error' => 'ACCOUNT_DISABLED', 'message' => 'Akun Anda telah dinonaktifkan oleh Owner. Sesi dihentikan.'];
+    }
+    $_SESSION['last_activity_at'] = time();
+    return null;
+}
+
 function current_auth_user(): ?array {
     $user = $_SESSION['auth_user'] ?? null;
     return is_array($user) && !empty($user['id']) && !empty($user['role']) ? $user : null;
@@ -128,6 +164,10 @@ function require_auth_roles(array $allowedRoles): array {
     $user = current_auth_user();
     if ($user === null) {
         json_err('UNAUTHORIZED', 'Autentikasi akun diperlukan untuk mengakses sumber daya ini.', 401);
+    }
+    $err = validate_active_session_user(db(), $user);
+    if ($err !== null) {
+        json_err($err['error'], $err['message'], 401);
     }
     if (!in_array($user['role'], $allowedRoles, true)) {
         json_err('FORBIDDEN', 'Peran akun Anda tidak memiliki izin untuk mengakses sumber daya ini.', 403);
