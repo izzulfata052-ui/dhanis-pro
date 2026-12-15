@@ -121,7 +121,7 @@ export async function handleAiChat(req, res) {
   }
 
   const out = await generateAiReply(message, scope);
-  return jsonOk(out);
+  return jsonOk(res, out);
 }
 
 export async function handleAiStream(req, res) {
