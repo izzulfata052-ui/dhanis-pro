@@ -1,78 +1,42 @@
-# Deployment GitHub + Vercel (Frontend Statis)
+# Deployment Full-Stack GitHub + Vercel + Neon Postgres
 
-Dokumen ini menjelaskan integrasi repositori **Dhanis Pro** ke GitHub dan Vercel.
+Dokumen ini menjelaskan arsitektur produksi **Dhanis Pro** yang berjalan penuh (Frontend Publik + Portal Internal `/admin/` + REST API + Database) di Vercel.
 
-## Pembagian Peran
+## Pembagian Lapisan
 
-| Lapisan | Hosting | Keterangan |
+| Lapisan | Layanan | Keterangan |
 | --- | --- | --- |
-| Frontend (HTML/CSS/JS/PWA) | **Vercel** | Demo statis, cepat, dan otomatis deploy dari GitHub. |
-| REST API PHP 8.2 | **Apache/XAMPP** atau hosting produksi | Tidak dapat berjalan native di Vercel. |
-| Database MariaDB | **MariaDB lokal/produksi** | Tidak disertakan ke Vercel. |
+| Frontend Publik & `/admin/` | **Vercel Static + Edge CDN** | HTML/CSS/JS/PWA dengan CSP ketat dan `X-Robots-Tag: noindex, nofollow` untuk `/admin/`. |
+| REST API `/api/v1/*` (Online) | **Vercel Serverless Node.js (`api/v1.mjs`)** | Mengimplementasikan auth cookie HMAC HttpOnly, CSRF, RBAC, upload magic-byte, booking, quotation, rental order, invoice, pembayaran, CMS, dan AI streaming. |
+| Database (Online) | **Neon Postgres (`dhanis-pro-db`, `sin1`)** | Skema di `database/postgres_schema.sql` dan seed awal via `node scripts/seed-postgres.mjs`. |
+| Lingkungan Lokal | **Apache + PHP 8.2 + MariaDB** | Tetap utuh di `api/*.php` dan `database/schema.sql` tanpa konflik. |
 
-Di domain Vercel (`*.vercel.app`), `hasLocalPhpApi()` mengembalikan `false`, sehingga aplikasi memakai data katalog lokal dan menonaktifkan login/registrasi yang memerlukan backend. Semua fitur backend tetap berfungsi saat dibuka melalui Apache.
+## URL Aktif
 
-## 1. GitHub
+- **Website Publik:** `https://dhanis-pro.vercel.app/`
+- **Portal Internal (Owner / Admin / Staff):** `https://dhanis-pro.vercel.app/admin/`
+- **Health Check API:** `https://dhanis-pro.vercel.app/api/v1/health`
+- **Repositori GitHub Private (`origin`):** `https://github.com/izzulfata052-ui/dhanis-pro` (auto-deploy aktif dari branch `main`).
 
-Repositori: `https://github.com/izzulfata052-ui/dhanis-pro` (private, remote `origin`). Repo lama disimpan sebagai remote `legacy` (`dhanis-pro-prototype`).
+## Environment Variables Vercel
 
-```bash
-git add -A
-git commit -m "chore: inisialisasi Dhanis Pro dan konfigurasi deploy Vercel"
-git push -u origin main
-```
+- `DATABASE_URL` / `POSTGRES_URL` (otomatis disediakan integrasi Neon `dhanis-pro-db`)
+- `SESSION_SECRET` (kunci HMAC cookie `DHANIS_SESSID`)
+- `GEMINI_API_KEY` dan `GEMINI_MODEL` (opsional untuk streaming Dhanis AI; fallback katalog deterministik aktif jika tidak diisi)
 
-Berkas rahasia seperti `.env`, `storage/uploads/payments/*`, `dist/`, dan `backups/` sudah dikecualikan oleh `.gitignore`.
+Jangan pernah meng-commit `.env`, `.env.local`, atau menaruh kredensial ke repositori Git.
 
-## 2. Vercel
+## Keamanan & Isolasi File
 
-### Opsi A: Deploy dari CLI (preview/claim)
+- `.vercelignore` mengecualikan `api/*.php`, `database/`, `scripts/`, `tests/`, `storage/`, dan `.env*` sehingga source PHP dan SQL tidak pernah diunggah ke Vercel.
+- Upload foto produk, foto CMS, dan bukti transfer divalidasi magic-byte (`JPG`/`PNG`/`WebP`/`PDF`, maks 5 MB) dan disimpan di tabel `uploaded_files` (`BYTEA`). Bukti pembayaran hanya disajikan melalui endpoint `GET /api/v1/payments/:code/proof` yang memverifikasi hak akses.
+- Portal `/admin/` memiliki `X-Robots-Tag: noindex, nofollow`, timeout idle 4 jam, dan verifikasi `users.is_active = 1` secara real-time di database.
 
-```bash
-npx vercel@latest login
-npx vercel@latest link
-npx vercel@latest deploy
-npx vercel@latest deploy --prod
-```
-
-Untuk deploy sementara tanpa login:
+## Verifikasi Setelah Push
 
 ```bash
-npx vercel@latest deploy --temporary
+curl -I https://dhanis-pro.vercel.app/
+curl -I https://dhanis-pro.vercel.app/admin/
+curl https://dhanis-pro.vercel.app/api/v1/health
+curl -I https://dhanis-pro.vercel.app/api/index.php
 ```
-
-URL yang muncul dapat diklaim ke akun Vercel setelah login.
-
-### Opsi B: Integrasi Git (disarankan untuk auto-deploy)
-
-1. Buka [vercel.com/new](https://vercel.com/new) lalu import repo GitHub `dhanis-pro`.
-2. Framework Preset: **Other**. Build Command dan Output Directory dibiarkan kosong.
-3. Root Directory: `.` (root repo).
-4. Klik **Deploy**. Setiap `git push` ke `main` akan memicu deployment baru.
-
-### Berkas Konfigurasi
-
-- `vercel.json` menyamakan header keamanan Apache: CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP, HSTS, serta aturan cache.
-- `.vercelignore` memastikan `api/`, `database/`, `scripts/`, `tests/`, `storage/`, dokumentasi internal, dan berkas `.env` **tidak pernah diunggah** ke Vercel. Tanpa berkas ini, source PHP dan SQL berisiko tersaji sebagai file statis.
-- `404.html` di root otomatis dipakai Vercel sebagai halaman 404.
-
-## 3. Verifikasi Setelah Deploy
-
-```bash
-curl -I https://<domain-vercel>/
-curl -I https://<domain-vercel>/assets/images/logo/dhanis-production-logo.png
-curl -I https://<domain-vercel>/api/v1/health
-```
-
-Hasil yang diharapkan:
-
-- `/` mengembalikan `200` dengan header CSP dan `Cache-Control: no-cache`.
-- Aset di `/assets/` mengembalikan `200` dengan `Cache-Control: public, max-age=604800`.
-- `/api/v1/health` mengembalikan `404` (bukan source PHP), karena backend tidak disertakan.
-
-## 4. Catatan
-
-- Vercel **bukan** pengganti hosting produksi `soundsystemjogja.id` selama API masih PHP + MariaDB.
-- Jangan menaruh `GEMINI_API_KEY` atau kredensial database di environment Vercel untuk frontend statis; kunci tersebut hanya boleh berada di server PHP.
-- Jika nanti Vercel dihubungkan ke domain kustom dan backend dipindahkan, perbarui `hasLocalPhpApi()` dan `connect-src` pada CSP.
-- Setiap perubahan `styles/*.css`, `js/theme-init.js`, atau `js/app.js` tetap wajib menaikkan `?v=` dan `CACHE_NAME` sesuai `AGENTS.md`.

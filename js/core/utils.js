@@ -161,12 +161,10 @@ export function saveStoredJson(key, value) {
 }
 
 export function hasLocalPhpApi() {
-  const { protocol, hostname, port } = window.location;
+  const { protocol, port } = window.location;
   if (protocol !== 'http:' && protocol !== 'https:') return false;
-  // Static Node dev preview on port 4173 serves assets without a PHP/MariaDB backend.
+  // Static Node dev preview on port 4173 serves assets without a backend API.
   if (port === '4173') return false;
-  // Vercel hosts the static frontend only; PHP API and MariaDB stay on Apache.
-  if (hostname.endsWith('.vercel.app')) return false;
   return true;
 }
 

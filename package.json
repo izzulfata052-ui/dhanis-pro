@@ -1,0 +1,13 @@
+{
+  "name": "dhanis-pro",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "busboy": "^1.6.0",
+    "pg": "^8.13.1"
+  }
+}

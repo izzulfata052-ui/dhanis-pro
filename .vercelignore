@@ -1,6 +1,7 @@
-# Vercel hanya menghosting frontend statis.
-# Backend PHP + MariaDB tetap berjalan di Apache/XAMPP atau hosting produksi.
-api/
+# Backend PHP + MariaDB tetap berjalan di Apache/XAMPP lokal atau hosting PHP.
+# Pada Vercel, hanya endpoint serverless Node.js (api/v1.mjs & api/_lib/*.mjs) yang diunggah.
+api/*.php
+node_modules/
 database/
 scripts/
 tests/
@@ -24,7 +25,6 @@ live-captures/
 *.ps1
 *.py
 *.sql
-*.mjs
 *.code-workspace
 phpinfo.php
 
