@@ -430,7 +430,7 @@ async function executeCustomerChat(text) {
           aiMsg.sources = Array.isArray(d?.sources) ? d.sources : [];
           aiMsg.escalate = Boolean(d?.escalate);
           aiMsg.draftContext = d?.draftContext || null;
-          state.aiCustomerState = d?.statusLabel || 'Terhubung ke Katalog Resmi';
+          state.aiCustomerState = d?.statusLabel || 'Tersambung Ke Katalog Resmi';
         }
       });
       aiMsg.streaming = false;

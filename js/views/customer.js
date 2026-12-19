@@ -144,7 +144,7 @@ export function renderCustomerAI() {
           ${
             state.aiCustomerLoading
               ? renderBrandLoader(state.aiCustomerState || 'Dhanis AI sedang menyusun rekomendasi...', 'inline')
-              : `<span>Status: ${esc(state.aiCustomerState === 'Idle' ? (hasLocalPhpApi() ? 'Terhubung ke Katalog Resmi' : 'Mode Pratinjau Lokal') : state.aiCustomerState)}</span>`
+              : `<span>Status: ${esc(state.aiCustomerState === 'Idle' ? (hasLocalPhpApi() ? 'Tersambung Ke Katalog Resmi' : 'Mode Pratinjau Lokal') : state.aiCustomerState)}</span>`
           }
           <button type="button" id="reset-customer-ai-btn" class="btn btn-secondary" style="min-height:44px;padding:6px 10px;font-size:0.76rem;" ${state.aiCustomerLoading ? 'disabled' : ''}>Mulai Topik Baru</button>
         </div>

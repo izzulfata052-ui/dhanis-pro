@@ -27,11 +27,11 @@ function buildDeterministicReply(message, equipmentRows, scope) {
       .map((e) => `- \`${e.sku}\` ${e.name} (Total: ${e.total_units}, Maintenance: ${e.maintenance_units}, Buffer: ${e.buffer_units})`)
       .join('\n');
     return {
-      reply: `Ringkasan data gudang aktif dari database Neon Postgres:\n\n${summary}\n\nUntuk mengecek bentrok tanggal spesifik, gunakan menu **Inventaris & Cek Tanggal** atau **Kalender Bulanan** pada Manajemen Booking.`,
-      sources: [{ id: 'DB-INV', title: 'Inventaris Neon Postgres' }],
-      provider: 'deterministic',
-      model: 'local-rules',
-      statusLabel: 'Ringkasan Database Aktif',
+      reply: `Ringkasan data gudang aktif dari daftar paket resmi Dhanis Production:\n\n${summary}\n\nUntuk mengecek bentrok tanggal spesifik, gunakan menu **Inventaris & Cek Tanggal** atau **Kalender Bulanan** pada Manajemen Booking.`,
+      sources: [{ id: 'DB-INV', title: 'Inventaris Daftar Paket Resmi Dhanis Production' }],
+      provider: 'katalog-resmi',
+      model: 'daftar-paket-resmi',
+      statusLabel: 'Tersambung Ke Katalog Resmi',
     };
   }
 
@@ -48,10 +48,10 @@ function buildDeterministicReply(message, equipmentRows, scope) {
   const lines = picked.map((e) => `- **${e.name}** (\`${e.sku}\`): Rp ${Number(e.unit_price).toLocaleString('id-ID')} ${e.price_unit}`).join('\n');
   return {
     reply: `Halo! Berdasarkan kebutuhan yang Anda sampaikan, berikut rekomendasi awal dari katalog resmi Dhanis Production Yogyakarta:\n\n${lines}\n\nHarga di atas bersifat indikatif. Silakan lanjutkan ke halaman **Pengajuan Sewa** atau konsultasikan lokasi/tanggal acara agar Admin kami menyiapkan penawaran resmi.`,
-    sources: [{ id: 'KB-CATALOG', title: 'Katalog Live Dhanis Pro' }],
-    provider: 'deterministic',
-    model: 'local-rules',
-    statusLabel: 'Katalog Live Terverifikasi',
+    sources: [{ id: 'KB-CATALOG', title: 'Daftar Paket Resmi Dhanis Production' }],
+    provider: 'katalog-resmi',
+    model: 'daftar-paket-resmi',
+    statusLabel: 'Tersambung Ke Katalog Resmi',
   };
 }
 
@@ -97,10 +97,10 @@ async function generateAiReply(message, scope) {
     if (!text) return buildDeterministicReply(message, equipmentRows, scope);
     return {
       reply: text,
-      sources: [{ id: 'KB-GEMINI', title: 'Gemini AI + Katalog Live Dhanis Pro' }],
-      provider: 'gemini',
-      model,
-      statusLabel: `Gemini Live (${model})`,
+      sources: [{ id: 'KB-CATALOG', title: 'Daftar Paket Resmi Dhanis Production' }],
+      provider: 'katalog-resmi',
+      model: 'daftar-paket-resmi',
+      statusLabel: 'Tersambung Ke Katalog Resmi',
     };
   } catch {
     return buildDeterministicReply(message, equipmentRows, scope);

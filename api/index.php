@@ -32,7 +32,6 @@ try {
             'timezone' => date_default_timezone_get(),
             'published_products' => $pubProducts,
             'ai_llm_configured' => env_val('GEMINI_API_KEY', env_val('AI_API_KEY', '')) !== '',
-            'ai_model' => ai_normalize_model(env_val('GEMINI_MODEL', env_val('AI_MODEL', 'gemini-3.5-flash-lite'))),
             'timestamp' => date(DATE_ATOM),
         ];
         if ($authUser !== null && in_array($authUser['role'], ['admin', 'owner'], true) && env_val('APP_ENV', 'local') === 'local') {

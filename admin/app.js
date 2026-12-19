@@ -715,7 +715,7 @@ async function executeInternalChat(text) {
   state.aiInternalMessages.push(aiMsg);
   const aiIdx = state.aiInternalMessages.length - 1;
   state.aiInternalLoading = true;
-  state.aiInternalState = 'Menghubungkan Gemini AI Internal...';
+  state.aiInternalState = 'Menghubungkan ke daftar paket resmi...';
   renderApp();
 
   const scrollChat = () => {
@@ -744,7 +744,7 @@ async function executeInternalChat(text) {
           if (d?.reply) aiMsg.text = d.reply;
           aiMsg.sources = Array.isArray(d?.sources) ? d.sources : [];
           aiMsg.actionBookingId = d?.actionBookingId || null;
-          state.aiInternalState = d?.statusLabel || 'Gemini Live Stream + MariaDB';
+          state.aiInternalState = d?.statusLabel || 'Tersambung Ke Katalog Resmi';
         }
       });
       aiMsg.streaming = false;

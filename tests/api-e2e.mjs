@@ -596,7 +596,7 @@ async function main() {
     assert.ok(!pubPfAfter.json.data.some((p) => p.id === cmsId), 'Deleted CMS item must not appear publicly');
     console.log('[PASS] P0 + P1 full suite verified (manual/edit/revise/reject/cancel/resolve/photo/archive/users/realtime-401/schedule/search/CMS)');
 
-    // 12. Gemini AI Chat + SSE Streaming + Reset
+    // 12. Dhanis AI Chat + SSE Streaming + Reset
     const aiChat = await pub.req('/ai/chat', {
       method: 'POST',
       body: { scope: 'customer', message: 'Saya butuh sound system untuk pengajian 500 orang di Bantul.' }
@@ -616,7 +616,7 @@ async function main() {
     assert.ok(sseBody.includes('event: done'), 'SSE stream must emit event: done');
     const aiReset = await pub.req('/ai/reset', { method: 'POST', body: { scope: 'customer' } });
     assert.equal(aiReset.status, 200);
-    console.log(`[PASS] Gemini AI chat (${aiChat.json.data.provider}/${aiChat.json.data.model}) + SSE stream verified`);
+    console.log(`[PASS] Dhanis AI chat (status: ${aiChat.json.data.statusLabel}) + SSE stream verified`);
 
     // 13. IP Rate Limiting (8 failed logins -> 9th blocked with 429 + Retry-After)
     const rl = new ApiSession();

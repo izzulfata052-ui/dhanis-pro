@@ -301,7 +301,7 @@ export async function performServerLogout({ showToast, navigate, postLogoutRoute
 }
 
 /**
- * Streams real-time SSE chunks from POST /api/v1/ai/stream (Gemini Interactions API).
+ * Streams real-time SSE chunks from POST /api/v1/ai/stream (daftar paket resmi Dhanis Production).
  */
 export async function apiStreamAi({ scope = 'customer', message, bookingCode = '', onStatus, onDelta, onDone }) {
   const headers = {

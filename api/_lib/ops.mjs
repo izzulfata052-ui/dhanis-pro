@@ -394,7 +394,6 @@ export async function handleHealth(req, res) {
     timezone: 'Asia/Jakarta',
     published_products: Number(r.rows[0]?.cnt || 0),
     ai_llm_configured: Boolean(process.env.GEMINI_API_KEY || process.env.AI_API_KEY),
-    ai_model: process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite',
     timestamp: new Date().toISOString(),
   });
 }

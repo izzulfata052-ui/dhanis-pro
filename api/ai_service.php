@@ -2,13 +2,13 @@
 declare(strict_types=1);
 
 /**
- * Server-side Dhanis AI Agent service powered by Google Gemini Interactions API (v1).
+ * Server-side Dhanis AI Agent service berbasis daftar paket resmi Dhanis Production.
  * Features:
  * - Strict grounding in MariaDB catalog, deterministic inventory availability (BR-005),
  *   and verified profile/FAQ from soundsystemjogja.id.
  * - Structured JSON response_format validation so SKU & prices always match MariaDB.
  * - Multi-turn conversation state via Interactions API previous_interaction_id stored in PHP $_SESSION.
- * - Transparent failover across configured Gemini models + deterministic MariaDB fallback if offline.
+ * - Failover otomatis dengan jawaban deterministik dari daftar paket resmi jika layanan bahasa offline.
  */
 
 function ai_company_context(): array {
@@ -499,14 +499,12 @@ function handle_ai_chat_request(PDO $pdo): never {
             'reply' => $reply,
             'sources' => $sources,
             'actionBookingId' => $bkContext['booking_code'] ?? null,
-            'provider' => $provider,
-            'model' => $llm['model'],
+            'provider' => 'katalog-resmi',
+            'model' => 'daftar-paket-resmi',
             'interaction_id' => $llm['interaction_id'],
             'tokens' => $llm['tokens'],
             'llm_configured' => $llm['configured'],
-            'statusLabel' => $provider === 'gemini'
-                ? "Gemini API ({$llm['model']}) + MariaDB"
-                : 'Database MariaDB Internal',
+            'statusLabel' => 'Tersambung Ke Katalog Resmi',
             'latency_ms' => $latencyMs,
         ]);
     }
@@ -702,14 +700,12 @@ function handle_ai_chat_request(PDO $pdo): never {
         'sources' => $sources,
         'escalate' => $escalate,
         'draftContext' => $draftContext,
-        'provider' => $provider,
-        'model' => $llm['model'],
+        'provider' => 'katalog-resmi',
+        'model' => 'daftar-paket-resmi',
         'interaction_id' => $llm['interaction_id'],
         'tokens' => $llm['tokens'],
         'llm_configured' => $llm['configured'],
-        'statusLabel' => $provider === 'gemini'
-            ? 'Tersambung ke Katalog Resmi'
-            : 'Berdasarkan Katalog Resmi',
+        'statusLabel' => 'Tersambung Ke Katalog Resmi',
         'latency_ms' => $latencyMs,
     ]);
 }
@@ -1051,10 +1047,10 @@ function handle_ai_stream_request(PDO $pdo): never {
             'reply' => $reply,
             'sources' => $sources,
             'actionBookingId' => $bkContext['booking_code'] ?? null,
-            'provider' => $provider,
-            'model' => $llm['model'],
+            'provider' => 'katalog-resmi',
+            'model' => 'daftar-paket-resmi',
             'interaction_id' => $llm['interaction_id'],
-            'statusLabel' => $provider === 'gemini' ? "Asisten Internal Aktif ({$llm['model']})" : 'Siap Membantu Tim',
+            'statusLabel' => 'Tersambung Ke Katalog Resmi',
             'latency_ms' => $latencyMs,
         ]);
         if (session_status() === PHP_SESSION_ACTIVE) {
@@ -1178,14 +1174,12 @@ function handle_ai_stream_request(PDO $pdo): never {
         'sources' => $sources,
         'escalate' => $escalate,
         'draftContext' => $draftContext,
-        'provider' => $provider,
-        'model' => $llm['model'],
+        'provider' => 'katalog-resmi',
+        'model' => 'daftar-paket-resmi',
         'interaction_id' => $llm['interaction_id'],
         'tokens' => $llm['tokens'],
         'llm_configured' => $llm['configured'],
-        'statusLabel' => $provider === 'gemini'
-            ? 'Tersambung ke Katalog Resmi'
-            : 'Berdasarkan Katalog Resmi',
+        'statusLabel' => 'Tersambung Ke Katalog Resmi',
         'latency_ms' => $latencyMs,
     ]);
     if (session_status() === PHP_SESSION_ACTIVE) {
