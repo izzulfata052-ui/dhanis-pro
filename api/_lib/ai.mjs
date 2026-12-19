@@ -1,6 +1,19 @@
 import { query } from './db.mjs';
 import { jsonOk, jsonErr, readJsonBody, readSession } from './auth.mjs';
 
+export const COMPANY_CONTEXT = {
+  name: 'Dhanis Production (Dhanis Pro)',
+  website: 'https://www.soundsystemjogja.id/',
+  address: 'Jl. Diponegoro No.12, Babadan, Bantul, Kec. Bantul, Kabupaten Bantul, DIY 55711',
+  whatsapp: '+62 856-4276-0440',
+  whatsappDigits: '6285642760440',
+  whatsappUrl: 'https://wa.me/6285642760440',
+  email: 'dhanispro@gmail.com',
+  serviceArea: 'Seluruh DIY (Kota Yogyakarta, Sleman, Bantul, Kulon Progo, Gunungkidul) dan Jawa Tengah sekitar (Klaten, Magelang, Purworejo, Solo)',
+  hours: 'Layanan konsultasi & pemesanan 24 jam setiap hari',
+  dpPolicy: 'DP 30% - 50% diperlukan saat konfirmasi pesanan; pelunasan maksimal H-0 sebelum acara dimulai. Harga final dan kepastian ketersediaan unit hanya sah melalui Quotation resmi dari Admin.',
+};
+
 export function normalizeModel(raw) {
   const m = String(raw || '').trim();
   if (!m) return 'gemini-2.5-flash-lite';
@@ -35,6 +48,23 @@ function buildDeterministicReply(message, equipmentRows, scope) {
     };
   }
 
+  if (/(whatsapp|\bwa\b|telepon|telp|nomor|kontak|hubungi|admin|alamat|lokasi|gudang|workshop|email|jam\s*buka|area\s*layanan|\bdp\b|pelunasan)/i.test(lower)) {
+    return {
+      reply:
+        `Berikut informasi kontak & layanan resmi **${COMPANY_CONTEXT.name}**:\n\n` +
+        `- **WhatsApp / Telepon (24 Jam):** ${COMPANY_CONTEXT.whatsapp} (${COMPANY_CONTEXT.whatsappUrl})\n` +
+        `- **Email:** ${COMPANY_CONTEXT.email}\n` +
+        `- **Alamat Workshop & Gudang:** ${COMPANY_CONTEXT.address}\n` +
+        `- **Area Layanan:** ${COMPANY_CONTEXT.serviceArea}\n` +
+        `- **Jam Konsultasi:** ${COMPANY_CONTEXT.hours}\n` +
+        `- **Kebijakan DP:** ${COMPANY_CONTEXT.dpPolicy}`,
+      sources: [{ id: 'KB-CATALOG', title: 'Daftar Paket Resmi Dhanis Production' }],
+      provider: 'katalog-resmi',
+      model: 'daftar-paket-resmi',
+      statusLabel: 'Tersambung Ke Katalog Resmi',
+    };
+  }
+
   const recs = [];
   if (/(konser|pensi|festival|lapangan|1000|2000|5000)/i.test(lower)) {
     recs.push('SS-LA-40K', 'MX-DIG-32', 'RG-TRUSS-10X8', 'PWR-GEN-60K');
@@ -47,7 +77,7 @@ function buildDeterministicReply(message, equipmentRows, scope) {
   const picked = equipmentRows.filter((e) => recs.includes(e.sku));
   const lines = picked.map((e) => `- **${e.name}** (\`${e.sku}\`): Rp ${Number(e.unit_price).toLocaleString('id-ID')} ${e.price_unit}`).join('\n');
   return {
-    reply: `Halo! Berdasarkan kebutuhan yang Anda sampaikan, berikut rekomendasi awal dari katalog resmi Dhanis Production Yogyakarta:\n\n${lines}\n\nHarga di atas bersifat indikatif. Silakan lanjutkan ke halaman **Pengajuan Sewa** atau konsultasikan lokasi/tanggal acara agar Admin kami menyiapkan penawaran resmi.`,
+    reply: `Halo! Berdasarkan kebutuhan yang Anda sampaikan, berikut rekomendasi awal dari katalog resmi Dhanis Production Yogyakarta:\n\n${lines}\n\nHarga di atas bersifat indikatif. Silakan lanjutkan ke halaman **Pengajuan Sewa** atau hubungi WhatsApp resmi ${COMPANY_CONTEXT.whatsapp} (${COMPANY_CONTEXT.whatsappUrl}) agar Admin kami menyiapkan penawaran resmi.`,
     sources: [{ id: 'KB-CATALOG', title: 'Daftar Paket Resmi Dhanis Production' }],
     provider: 'katalog-resmi',
     model: 'daftar-paket-resmi',
@@ -73,10 +103,21 @@ async function generateAiReply(message, scope) {
     })
     .join('\n');
 
+  const companyInfoText = [
+    `Nama: ${COMPANY_CONTEXT.name}`,
+    `Website: ${COMPANY_CONTEXT.website}`,
+    `WhatsApp / Telepon Resmi (24 Jam): ${COMPANY_CONTEXT.whatsapp} (link: ${COMPANY_CONTEXT.whatsappUrl})`,
+    `Email Resmi: ${COMPANY_CONTEXT.email}`,
+    `Alamat Workshop & Gudang: ${COMPANY_CONTEXT.address}`,
+    `Area Layanan: ${COMPANY_CONTEXT.serviceArea}`,
+    `Jam Layanan: ${COMPANY_CONTEXT.hours}`,
+    `Kebijakan Pembayaran: ${COMPANY_CONTEXT.dpPolicy}`,
+  ].join('\n');
+
   const sysPrompt =
     scope === 'internal'
-      ? `Anda adalah asisten operasional internal Dhanis Production Yogyakarta. Jawab ringkas dalam Bahasa Indonesia memakai fakta inventaris berikut. Jangan mengarang stok atau harga:\n${catalogText}`
-      : `Anda adalah asisten konsultasi pelanggan Dhanis Production Yogyakarta (sewa sound system, lighting, LED videotron, genset, backline, rigging di DIY & Jateng). Jawab ramah, singkat, akurat dalam Bahasa Indonesia berdasarkan katalog resmi berikut:\n${catalogText}`;
+      ? `Anda adalah asisten operasional internal Dhanis Production Yogyakarta. Jawab ringkas dalam Bahasa Indonesia memakai fakta perusahaan & inventaris berikut. Jangan mengarang stok, harga, nomor telepon, atau alamat:\n\n[INFO PERUSAHAAN RESMI]\n${companyInfoText}\n\n[INVENTARIS]\n${catalogText}`
+      : `Anda adalah asisten konsultasi pelanggan Dhanis Production Yogyakarta (sewa sound system, lighting, LED videotron, genset, backline, rigging di DIY & Jateng). Jawab ramah, singkat, akurat dalam Bahasa Indonesia berdasarkan informasi resmi & daftar paket resmi berikut. WAJIB gunakan nomor WhatsApp resmi ${COMPANY_CONTEXT.whatsapp} (${COMPANY_CONTEXT.whatsappUrl}) setiap kali menyebut atau diminta nomor WhatsApp/kontak. DILARANG mengarang nomor telepon, email, alamat, atau harga:\n\n[INFO PERUSAHAAN RESMI]\n${companyInfoText}\n\n[DAFTAR PAKET RESMI]\n${catalogText}`;
 
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
